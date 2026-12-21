@@ -31,5 +31,5 @@ https://github.com/ryuzrx/atlas-harness
 
 Build notes
 - Backend: Python, see backend/requirements.txt
-- macOS app: build with the project's build.command
+- macOS app: build with scripts/build_macos_app.sh
 - Tests: run pytest from the repository root against backend/atlas

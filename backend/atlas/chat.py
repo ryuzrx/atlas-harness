@@ -39,10 +39,10 @@ CHAT_TOOL_BLOCK = re.compile(r"```(?:tool|tool_call)\s*\n(.*?)\n?```", re.S)
 WORKSPACE_INTENT = re.compile(
     r"\b(?:file|files|folder|directory|project|repo|repository|code|source|readme|script|path|terminal|command|shell|"
     r"git|branch|test|tests|error|bug|log|logs|codebase)\b|"
-    r"\b(?:edit|fix|change|modify|inspect|debug|implement|build|compile|deploy|install|commit|push|delete|remove|rename)\b|"
+    r"\b(?:edit|fix|change|modify|inspect|debug|implement|build|compile|deploy|install|commit|push|delete|remove|rename|render|export|save|generate|draw)\b|"
     r"\b(?:read|open|run|write|create)\s+(?:the\s+|this\s+|that\s+|my\s+|a\s+|an\s+)?"
     r"(?:file|folder|directory|project|repo|repository|code|source|readme|script|path|terminal|command|test|tests)\b|"
-    r"(?:^|[\s`])(?:\./|~/|/|[\w.-]+\.(?:py|js|jsx|ts|tsx|swift|rs|go|java|json|md|txt|pdf))",
+    r"(?:^|[\s`])(?:\./|~/|/|[\w.-]+\.(?:py|js|jsx|ts|tsx|swift|rs|go|java|json|md|txt|pdf|png|jpe?g|svg|stl|obj|csv))",
     re.I,
 )
 FRESH_WEB_INTENT = re.compile(
