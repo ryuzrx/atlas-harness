@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { api, notify, subscribe, useApi } from "./api";
 import { paletteTokens, resolvePalette } from "./theme";
 
-export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "settings";
+export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "automations" | "customizations" | "settings";
 export interface Route { name: RouteName; id?: string; tab?: string }
 export interface Selection { kind: "agent" | "task"; id: string }
 
@@ -31,7 +31,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (deep) return deep.name === "settings" ? { name: "chat" } : deep;
     try {
       const r = JSON.parse(localStorage.getItem("atlas_route") || '{"name":"chat"}');
-      if (!r || !ROUTES.includes(r.name) || (r.id !== undefined && typeof r.id !== "string")) return { name: "chat" };
+      if (!r || !ROUTES.includes(r.name) || (["teams", "team", "tasks"].includes(r.name)) || (r.id !== undefined && typeof r.id !== "string")) return { name: "chat" };
       return r.name === "overview" || r.name === "settings" ? { name: "chat" } : r;
     } catch {
       return { name: "chat" };
@@ -51,15 +51,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspace, setWS] = useState(() => localStorage.getItem("atlas_ws") || "Default");
   const { data: settings, setData } = useApi<Record<string, any>>("/settings", ["settings"]);
 
-  const routeMode: Mode | null = route.name === "chat" || route.name === "overview" ? "chat" : route.name === "projects" ? "work" : null;
+  const { data: convList } = useApi<{ id: string; config?: Record<string, any> }[]>("/conversations", ["conversation"]);
   const [lastMode, setLastMode] = useState<Mode>(() => (localStorage.getItem("atlas_mode") === "work" ? "work" : "chat"));
+  // A conversation may have a project attached without being in Work. The selected
+  // navigation mode is explicit UI state; workspace context alone must never route it.
+  const openChat = route.name === "chat" && route.id ? convList?.find((c) => c.id === route.id) : undefined;
+  const isProjectChat = !!openChat?.config?.project_id;
+  const routeMode: Mode | null = route.name === "chat"
+    ? lastMode
+    : route.name === "overview" ? "chat" : route.name === "projects" ? "work" : null;
   const mode: Mode = routeMode || lastMode;
   useEffect(() => {
     if (routeMode) { setLastMode(routeMode); localStorage.setItem("atlas_mode", routeMode); }
     // remember where each mode was so switching back returns there
-    if (route.name === "chat") { if (route.id) localStorage.setItem("atlas_last_chat", route.id); else localStorage.removeItem("atlas_last_chat"); }
+    if (route.name === "chat") {
+      if (!route.id) localStorage.removeItem("atlas_last_chat");
+      else if (openChat && !isProjectChat) localStorage.setItem("atlas_last_chat", route.id);
+      else if (isProjectChat) localStorage.setItem("atlas_last_project_chat", route.id);
+    }
     if (route.name === "projects" && route.id) localStorage.setItem("atlas_last_project", route.id);
-  }, [route.name, route.id]);
+  }, [route.name, route.id, routeMode, isProjectChat]);
   // optional launch view: open Chat or Work instead of wherever you left off (never overrides a deep link)
   const launched = useRef(!!parseHash());
   useEffect(() => {
@@ -70,6 +81,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [settings]);
   const switchMode = (m: Mode) => {
     if (m === mode && routeMode === m) return;
+    setLastMode(m);
+    localStorage.setItem("atlas_mode", m);
     if (m === "chat") go({ name: "chat", id: localStorage.getItem("atlas_last_chat") || undefined });
     else go({ name: "projects" });
   };
@@ -78,7 +91,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const go = (r0: Route) => {
     if (r0.name === "settings") { setSettingsOpen(true); return; }
     setSettingsOpen(false);
-    const r: Route = r0.name === "overview" ? { name: "chat" } : r0; setHistory((h) => [...h.slice(-20), route]); setRoute(r); select(null); localStorage.setItem("atlas_route", JSON.stringify(r)); };
+    const r: Route = ["overview", "teams", "team", "tasks"].includes(r0.name) ? { name: "chat" } : r0; setHistory((h) => [...h.slice(-20), route]); setRoute(r); select(null); localStorage.setItem("atlas_route", JSON.stringify(r)); };
   const back = () => setHistory((h) => { const prev = h[h.length - 1]; if (prev) setRoute(prev); return h.slice(0, -1); });
   const toggleSidebar = () => setCollapsed((c) => { localStorage.setItem("atlas_sidebar", c ? "0" : "1"); return !c; });
   const settingsQueue = useRef<Promise<void>>(Promise.resolve());
@@ -111,8 +124,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       for (const [token, value] of Object.entries(paletteTokens(palette.roles, mode, { neutralPrimary: true }))) root.style.setProperty(token, value);
       root.style.setProperty("--chat-font", ({ small: "13px", large: "16px" } as Record<string, string>)[settings?.["chat.font_size"]] || "14px");
       document.documentElement.classList.toggle("reduce-motion", !!settings?.["general.reduce_motion"]);
-      const scale = Number(settings?.["general.ui_scale"]) || 1;   // interface size: scales the whole UI
-      (document.documentElement.style as any).zoom = String(Math.min(1.3, Math.max(0.8, scale)));
+      const scale = Number(settings?.["general.ui_scale"]) || 1;
+      const clamped = Math.min(1.3, Math.max(0.8, scale));
+      const bridge = (window as any).webkit?.messageHandlers?.atlas;
+      const rgb = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g);
+      if (bridge && rgb && rgb.length >= 3) bridge.postMessage({ type: "chrome", color: rgb.slice(0, 3).map(Number) });
+      // In the Mac app, scale natively (WKWebView page zoom): every length, vh unit and fixed
+      // layer scales together. CSS zoom is only the fallback for the plain browser build.
+      if (bridge) { bridge.postMessage({ type: "pageZoom", value: clamped }); root.style.removeProperty("zoom"); }
+      else (root.style as any).zoom = String(clamped);
     };
     apply();
     const mq = matchMedia("(prefers-color-scheme: dark)");
@@ -133,10 +153,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "settings"];
+const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "automations", "customizations", "settings"];
 function parseHash(): Route | null {
   const m = location.hash.match(/^#\/([a-z]+)(?:\/([\w-]+))?/);
   if (!m || !ROUTES.includes(m[1] as RouteName)) return null;
+  if (["teams", "team", "tasks"].includes(m[1])) return { name: "chat" };
   return { name: (m[1] === "overview" ? "chat" : m[1]) as RouteName, id: m[2] };
 }
 

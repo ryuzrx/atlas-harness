@@ -69,8 +69,8 @@ DEFAULT_SETTINGS = {
     "models.default_sort": "name", # name | size | context
     "general.notifications": True,
     "execution.max_concurrent_tasks": 3,
+    "execution.auto_resume": True,   # pick interrupted runs and replies back up after a restart
     "execution.max_concurrent_inference": 2,
-    "execution.max_agent_steps": 40,
     "execution.command_timeout_s": 120,
     "execution.task_timeout_s": 1800,
     "execution.max_retries": 1,
@@ -86,6 +86,7 @@ DEFAULT_SETTINGS = {
         "npm run build", "npm run lint", "cargo test", "cargo build", "go test", "go build",
         "make test", "swift test", "node", "python", "python3",
     ],
+    "permissions.always_allow": [],   # exact commands approved with "Always allow"
     "permissions.protected_branches": ["main", "master", "release", "production"],
     "permissions.block_secret_files": True,
     "agents.default_temperature": 0.2,

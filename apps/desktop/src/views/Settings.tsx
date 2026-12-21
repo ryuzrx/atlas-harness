@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { SlidersHorizontal, Palette, MessageSquare, Bell, Keyboard, Layers, Users, UsersRound, Play, ShieldCheck, HardDrive, Plug, Wrench, Info, Download, FolderKanban, Sparkles, Puzzle, Webhook, Search, X } from "lucide-react";
+import { SlidersHorizontal, Palette, MessageSquare, Bell, Keyboard, Layers, Users, Play, ShieldCheck, HardDrive, Plug, Wrench, Info, Download, FolderKanban, Sparkles, Puzzle, Webhook, Search, X } from "lucide-react";
 import { api, useApi } from "../api";
 import { useStore } from "../store";
 import { ModelPicker } from "../components/Inspector";
@@ -12,15 +12,15 @@ import { HooksPanel, PluginsPanel, SkillsPanel } from "../components/ExtensionsS
 import { ModelFolder } from "../components/ModelFolder";
 import { McpIntegrations } from "../components/McpIntegrations";
 
-const SECTIONS = ["General", "Appearance", "Chat", "Notifications", "Keyboard shortcuts", "Import", "Projects", "Models", "Agents", "Teams", "Execution", "Permissions", "Storage", "Skills", "Plugins", "Hooks", "Integrations", "Advanced", "About & legal"] as const;
+const SECTIONS = ["General", "Appearance", "Chat", "Notifications", "Keyboard shortcuts", "Import", "Projects", "Models", "Agents", "Execution", "Permissions", "Storage", "Skills", "Plugins", "Hooks", "Integrations", "Advanced", "About & legal"] as const;
 type Section = typeof SECTIONS[number];
 const GROUPS: { label: string; items: { id: Section; icon: React.ElementType }[] }[] = [
   { label: "Personal", items: [{ id: "General", icon: SlidersHorizontal }, { id: "Appearance", icon: Palette }, { id: "Chat", icon: MessageSquare }, { id: "Notifications", icon: Bell }, { id: "Keyboard shortcuts", icon: Keyboard }, { id: "Import", icon: Download }] },
-  { label: "Workspace", items: [{ id: "Projects", icon: FolderKanban }, { id: "Models", icon: Layers }, { id: "Agents", icon: Users }, { id: "Teams", icon: UsersRound }, { id: "Execution", icon: Play }, { id: "Permissions", icon: ShieldCheck }, { id: "Storage", icon: HardDrive }] },
+  { label: "Workspace", items: [{ id: "Projects", icon: FolderKanban }, { id: "Models", icon: Layers }, { id: "Agents", icon: Users }, { id: "Execution", icon: Play }, { id: "Permissions", icon: ShieldCheck }, { id: "Storage", icon: HardDrive }] },
   { label: "Extensions", items: [{ id: "Skills", icon: Sparkles }, { id: "Plugins", icon: Puzzle }, { id: "Hooks", icon: Webhook }, { id: "Integrations", icon: Plug }] },
   { label: "Atlas", items: [{ id: "Advanced", icon: Wrench }, { id: "About & legal", icon: Info }] },
 ];
-const SHORTCUT_LABELS: Record<string, string> = { palette: "Command palette", new_task: "New chat", toggle_sidebar: "Toggle sidebar", overview: "Chat", teams: "Teams", agents: "Agents", settings: "Settings" };
+const SHORTCUT_LABELS: Record<string, string> = { palette: "Command palette", new_task: "New chat", toggle_sidebar: "Toggle sidebar", overview: "Chat", agents: "Agents", settings: "Settings" };
 
 function Row({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -38,6 +38,39 @@ function Choice({ value, options, onPick }: { value: number | string; options: [
   return <Segmented value={String(value)} onChange={(v) => onPick(typeof options[0][0] === "number" ? Number(v) : v)} options={options.map(([v, l]) => ({ id: String(v), label: l }))} />;
 }
 const ABILITY_LABELS: Record<string, string> = { read: "Read files", write: "Edit files", shell: "Run commands", git: "Use git", memory: "Remember things", messages: "Message teammates", mcp: "Use connected apps" };
+
+function WebSearchConnection() {
+  const { data, reload } = useApi<{ connected: boolean; provider: string }>("/integrations/web-search", ["settings"]);
+  const [key, setKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const save = async () => {
+    setSaving(true);
+    try { await api("/integrations/web-search", { method: "PUT", body: { api_key: key } }); setKey(""); await reload(); toast("Web search connected", "ok"); }
+    catch (e: any) { toast(e.message || "Could not connect web search", "bad"); }
+    finally { setSaving(false); }
+  };
+  const disconnect = async () => {
+    setSaving(true);
+    try { await api("/integrations/web-search", { method: "DELETE" }); await reload(); toast("Web search disconnected", "ok"); }
+    catch (e: any) { toast(e.message || "Could not disconnect web search", "bad"); }
+    finally { setSaving(false); }
+  };
+  return <div className="set-row block px-4 py-4">
+    <div className="flex items-start gap-4">
+      <div className="flex-1 min-w-0"><div className="text-sm text-ink">Web search · Tavily</div>
+        <div className="text-xs text-ink-3 mt-0.5">Connect once to let chat agents search current public web pages. The key is stored in macOS Keychain.</div>
+      </div>
+      <Badge tone={data?.connected ? "ok" : "muted"}>{data?.connected ? "Connected" : "Not connected"}</Badge>
+    </div>
+    <div className="flex gap-2 mt-3">
+      <Input type="password" autoComplete="new-password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={data?.connected ? "Enter a new key to replace the saved key" : "Tavily API key"} aria-label="Tavily API key" />
+      <Button size="sm" busy={saving} disabled={!key.trim()} onClick={save}>{data?.connected ? "Replace key" : "Connect"}</Button>
+      {data?.connected && <Button size="sm" busy={saving} onClick={disconnect}>Disconnect</Button>}
+    </div>
+    <div className="text-xs text-ink-3 mt-2">Search results include clickable source URLs. <button className="text-ink-2 hover:text-ink underline" onClick={() => openExternal("https://tavily.com/")}>Get a Tavily API key</button></div>
+  </div>;
+}
 
 export function Settings() {
   const { settings, saveSettings, setSettingsOpen } = useStore();
@@ -192,8 +225,6 @@ export function Settings() {
                 <Choice value={settings["agents.default_temperature"] ?? 0.2} options={[[0.1, "Precise"], [0.4, "Balanced"], [0.8, "Creative"]]} onPick={set("agents.default_temperature")} /></Row>
               <Row label="Working memory" hint="How much an agent can keep in mind at once. Larger needs more memory.">
                 <Choice value={settings["agents.default_context_budget"] ?? 16000} options={[[8000, "Small"], [16000, "Medium"], [32000, "Large"], [64000, "Huge"]]} onPick={set("agents.default_context_budget")} /></Row>
-              <Row label="Effort per task" hint="How many steps an agent may take before it stops.">
-                <Choice value={settings["execution.max_agent_steps"] ?? 40} options={[[20, "Quick"], [40, "Standard"], [100, "Thorough"]]} onPick={set("execution.max_agent_steps")} /></Row>
             </Group>
             <Group title="New agents">
               <div className="py-5">
@@ -208,23 +239,12 @@ export function Settings() {
               </div>
             </Group>
           </>}
-          {section === "Teams" && <>
-            <Group title="Planning">
-              <Row label="Review the plan first" hint="Pause after the lead plans, so you can approve the tasks before anything runs.">{tog("execution.require_plan_approval")}</Row>
-              <Row label="Work on separate branches" hint="Each coding task gets its own branch, so your files stay safe. Recommended.">{tog("execution.use_worktrees")}</Row>
-            </Group>
-            <Group title="Creating teams">
-              <Row label="Start from" hint="The template selected when you create a new team.">
-                <Select className="!w-48" value={settings["teams.default_template"] || "engineering"} onChange={(e) => set("teams.default_template")(e.target.value)}>
-                  {Object.entries(meta?.templates || { engineering: { name: "Engineering" } }).map(([k, v]: any) => <option key={k} value={k}>{v.name}</option>)}<option value="">Blank team</option></Select></Row>
-            </Group>
-            <Group title="Safety">
-              <Row label="Confirm before deleting a team" hint="Task history is always kept.">
-                <Toggle checked={settings["teams.confirm_delete"] !== false} onChange={set("teams.confirm_delete")} label="teams.confirm_delete" /></Row>
-            </Group>
-          </>}
           {section === "Execution" && <>
-            <Row label="Concurrent tasks" hint="Tasks (agents) that may run at once across all teams.">{num("execution.max_concurrent_tasks", 1, 16)}</Row>
+            <Group title="Planning">
+              <Row label="Review agent plans first" hint="Pause after agents plan larger work so you can review it before execution.">{tog("execution.require_plan_approval")}</Row>
+              <Row label="Work on separate branches" hint="Coding tasks use isolated branches to protect your project files.">{tog("execution.use_worktrees")}</Row>
+            </Group>
+            <Row label="Concurrent tasks" hint="Number of agent tasks allowed to run at once.">{num("execution.max_concurrent_tasks", 1, 16)}</Row>
             <Row label="Concurrent inference requests per provider" hint="Agents share loaded models; extra requests queue. Keep at 1–2 on 24 GB machines.">{num("execution.max_concurrent_inference", 1, 8)}</Row>
             <Row label="Command timeout (s)">{num("execution.command_timeout_s", 5, 3600)}</Row>
             <Row label="Task timeout (s)">{num("execution.task_timeout_s", 30, 86400)}</Row>
@@ -257,6 +277,7 @@ export function Settings() {
           {section === "Plugins" && <PluginsPanel />}
           {section === "Hooks" && <HooksPanel />}
           {section === "Integrations" && <div className="pt-1 pb-4">
+            <WebSearchConnection />
             <McpIntegrations servers={settings["integrations.mcp_servers"] || []} status={mcp?.servers || []} saving={mcpSaving} onSave={saveMcp} />
           </div>}
           {section === "About & legal" && <>

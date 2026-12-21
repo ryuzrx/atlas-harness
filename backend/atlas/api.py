@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import shutil
 import os
+import re
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -27,7 +29,7 @@ from .mcp import MCPManager
 from .orchestrator import InvalidTransition, Orchestrator
 from .providers import KIND_LABELS, KINDS, ModelRouter, ProviderError
 from .providers.catalog import OLLAMA_LIBRARY, PROVIDER_PRESETS
-from .security import PermissionDenied, delete_secret, resolve_in_workspace, store_secret
+from .security import PermissionDenied, delete_secret, load_secret, resolve_in_workspace, store_secret
 from .templates import TEMPLATES
 from .tools import PERMISSION_GROUPS
 
@@ -256,6 +258,28 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         S.orch.poke()
         return S.db.settings()
 
+    @app.get("/api/integrations/web-search")
+    async def web_search_status():
+        return {"provider": "Tavily", "connected": bool(load_secret("integration:tavily"))}
+
+    @app.put("/api/integrations/web-search")
+    async def connect_web_search(body: Dict[str, Any] = Body(...)):
+        key = str(body.get("api_key") or "").strip()
+        if not key or len(key) > 512:
+            raise HTTPException(400, "Enter a valid Tavily API key.")
+        try:
+            store_secret("integration:tavily", key)
+        except RuntimeError as e:
+            raise HTTPException(501, str(e))
+        S.db.audit("user", "web_search_connect", {"provider": "Tavily"})
+        return {"provider": "Tavily", "connected": True}
+
+    @app.delete("/api/integrations/web-search")
+    async def disconnect_web_search():
+        delete_secret("integration:tavily")
+        S.db.audit("user", "web_search_disconnect", {"provider": "Tavily"})
+        return {"provider": "Tavily", "connected": False}
+
     @app.post("/api/settings/reset")
     async def reset_settings():
         S.db.x("DELETE FROM settings")
@@ -382,6 +406,43 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             return {"text": r.text, "usage": r.usage, "latency_ms": round(r.latency_ms)}
         except ProviderError as e:
             err(e, 502)
+
+    @app.post("/api/prompts/enhance")
+    async def enhance_prompt(body: Dict[str, Any] = Body(...)):
+        """Rewrite a draft prompt using the selected model without adding it to chat history."""
+        prompt = str(body.get("prompt") or "").strip()
+        provider_id = str(body.get("provider_id") or "")
+        model = str(body.get("model") or "")
+        if not prompt:
+            raise HTTPException(400, "Write a prompt first.")
+        if len(prompt) > 30_000:
+            raise HTTPException(400, "Prompt is too long to enhance. Try a shorter draft.")
+        if not provider_id or not model:
+            raise HTTPException(400, "Choose a model before enhancing the prompt.")
+        system = (
+            "Rewrite the user's draft as a clear, useful prompt they can paste into an AI chat. "
+            "Preserve the user's intent, facts, names, scope, constraints, and tone. Do not answer the request. "
+            "Do not invent requirements, facts, tools, or success criteria. Clarify the desired outcome and "
+            "organize context, constraints, deliverables, and verification only where the draft supports them. "
+            "Keep it appropriately thorough without adding filler. If the draft is already clear, make only "
+            "small improvements. Return only the revised prompt, with no preamble or explanation."
+        )
+        try:
+            result = await asyncio.wait_for(S.router.chat(
+                provider_id, model,
+                [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                retries=0, params={"temperature": 0.25, "max_tokens": 1400},
+            ), timeout=65)
+        except asyncio.TimeoutError:
+            raise HTTPException(504, "Prompt enhancement timed out. Try again.")
+        except ProviderError as e:
+            err(e, 502)
+        revised = (result.text or "").strip()
+        if revised.startswith("```") and revised.endswith("```"):
+            revised = re.sub(r"^```[A-Za-z0-9_-]*\s*|\s*```$", "", revised).strip()
+        if not revised:
+            raise HTTPException(502, "The selected model returned an empty rewrite. Try again.")
+        return {"prompt": revised, "provider_id": provider_id, "model": model}
 
     @app.get("/api/models")
     async def models():
@@ -592,7 +653,13 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
                               "created_at": t, "updated_at": t})
         available: Optional[List[Dict[str, Any]]] = None
         lead_id = None
-        for spec in (tpl["agents"] if tpl else []):
+        specs = body.get("auto_specs") if body.get("auto_team") else (tpl["agents"] if tpl else [])
+        specs = specs or []
+        if body.get("auto_team") and tpl:
+            # Auto teams keep the lead and at most two specialists to bound model usage.
+            lead = next((spec for spec in specs if spec.get("lead")), None)
+            specs = ([lead] if lead else []) + [spec for spec in specs if not spec.get("lead")][:2]
+        for spec in specs:
             route = (body.get("routing") or {}).get(spec["tier"]) or ({} if body.get("auto_assign_models") else routing_for(spec["tier"]))
             if not (route.get("provider_id") and route.get("model")):
                 if available is None:
@@ -605,8 +672,9 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
                                    "instructions": spec["instructions"], "provider_id": route.get("provider_id"),
                                    "model": route.get("model"), "tools": spec["tools"],
                                    "params": {"temperature": S.db.setting("agents.default_temperature")},
-                                   "config": {"tier": spec["tier"], "context_budget": S.db.setting("agents.default_context_budget"),
-                                              "max_parallel": 1},
+                                   "config": {"tier": spec["tier"], "context_budget": min(int(S.db.setting("agents.default_context_budget") or 16000), 8192)
+                                              if body.get("auto_team") else S.db.setting("agents.default_context_budget"),
+                                              "max_parallel": 1, **({"max_steps": 6} if body.get("auto_team") else {})},
                                    "created_at": t, "updated_at": t})
             if spec.get("lead"):
                 lead_id = aid
@@ -615,6 +683,30 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         S.db.audit("user", "team_create", {"id": tid, "template": body.get("template")})
         S.bus.changed("team", tid)
         return team_view(S.db.get("teams", tid))
+
+    @app.post("/api/teams/auto")
+    async def create_auto_team(body: Dict[str, Any] = Body(...)):
+        need = str(body.get("need") or "").strip()[:1500]
+        if not need:
+            raise HTTPException(400, "Describe what you want the team to do.")
+        # Keyword routing is local and free; team planning remains the only extra model call.
+        template_ids = team_advisor.heuristic(need)[:2]
+        template = template_ids[0]
+        lead = next((spec for spec in TEMPLATES[template]["agents"] if spec.get("lead")), None)
+        specialists = []
+        for template_id in template_ids:
+            specialist = next((spec for spec in TEMPLATES[template_id]["agents"] if not spec.get("lead")), None)
+            if specialist and specialist["role"] not in {item["role"] for item in specialists}:
+                specialists.append(specialist)
+        if len(template_ids) == 1:
+            specialists.extend(spec for spec in TEMPLATES[template]["agents"]
+                               if not spec.get("lead") and spec["role"] not in {item["role"] for item in specialists})
+        specs = ([lead] if lead else []) + specialists[:2]
+        return await create_team({"template": template, "name": f"Auto · {TEMPLATES[template]['name']}",
+                                  "project_id": body.get("project_id"), "auto_assign_models": True,
+                                  "routing": body.get("routing") or {},
+                                  "auto_specs": specs,
+                                  "auto_team": True})
 
     @app.get("/api/teams/{tid}")
     async def get_team(tid: str):
@@ -1025,6 +1117,75 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         chat_call(S.chat.delete, cid)
         return {"ok": True}
 
+    @app.post("/api/open")
+    async def open_path(body: Dict[str, Any] = Body(...)):
+        """Open a file or folder mentioned in a reply: files open in their default app, folders in Finder;
+        reveal=True selects the item in Finder instead. Relative paths resolve against the run's worktree,
+        then its project, then the chat's project."""
+        raw = str(body.get("path") or "").strip()
+        raw = re.sub(r"(:\d+)+$", "", raw)   # "src/app.ts:42" -> "src/app.ts"
+        if not raw or "\x00" in raw:
+            raise HTTPException(400, "No path given.")
+        bases: List[Path] = []
+        task = S.db.get("tasks", str(body.get("task_id") or "")) if body.get("task_id") else None
+        if task and task.get("worktree"):
+            bases.append(Path(task["worktree"]))
+        for pid in [task.get("project_id") if task else None, body.get("project_id")]:
+            proj = S.db.get("projects", pid) if pid else None
+            if proj and proj.get("path"):
+                bases.append(Path(proj["path"]))
+        candidate = Path(raw).expanduser()
+        options = [candidate] if candidate.is_absolute() else [b / candidate for b in bases]
+        home = Path.home().resolve()
+        target = next((p.resolve() for p in options if p.exists()), None)
+        if not target:
+            raise HTTPException(404, f"Couldn't find {raw}.")
+        if target != home and home not in target.parents and not any(b.resolve() in target.parents or b.resolve() == target for b in bases):
+            raise HTTPException(403, "Atlas only opens files in your home folder or this project.")
+        args = ["open", "-R", str(target)] if body.get("reveal") else ["open", str(target)]
+        await asyncio.to_thread(subprocess.run, args, check=False)
+        return {"ok": True, "path": str(target), "is_dir": target.is_dir()}
+
+    @app.post("/api/uploads")
+    async def upload(request: Request, name: str = "file", id: str = "", offset: int = 0):
+        """Stream a large attachment to disk, whole or in chunks (id + offset append to an earlier chunk).
+        The chat then refers to it by id instead of sending its bytes."""
+        from .chat import MAX_UPLOAD_BYTES, uploads_dir
+        if id:
+            if not re.fullmatch(r"up_[a-f0-9]{12}", id):
+                raise HTTPException(404, "Upload not found. Attach the file again.")
+            folder = uploads_dir() / Path(id).name
+            files = [f for f in folder.iterdir() if f.is_file()] if folder.is_dir() else []
+            if folder.is_symlink() or not files or len(files) != 1 or files[0].is_symlink():
+                raise HTTPException(404, "Upload not found. Attach the file again.")
+            dest, fresh = files[0], False
+            if dest.stat().st_size != offset:
+                raise HTTPException(409, f"Upload is at {dest.stat().st_size} bytes, not {offset}.")
+        else:
+            uid = new_id("up")
+            folder = uploads_dir() / uid
+            folder.mkdir(parents=True, mode=0o700)
+            dest, fresh = folder / (Path(name).name.strip() or "file"), True
+        size = dest.stat().st_size if dest.exists() else 0
+        if size + int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+            if fresh:
+                shutil.rmtree(folder, ignore_errors=True)
+            raise HTTPException(413, "Files can be up to 2 GB.")
+        try:
+            fd = os.open(dest, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "ab") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_BYTES:
+                        raise HTTPException(413, "Files can be up to 2 GB.")
+                    f.write(chunk)
+        except BaseException:
+            if fresh:
+                shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return {"id": folder.name, "name": dest.name, "size": size}
+
     @app.post("/api/conversations/{cid}/messages")
     async def send_message(cid: str, body: Dict[str, Any] = Body(...)):
         return chat_call(S.chat.send, cid, body.get("content", ""), body.get("attachments"), body.get("config"))
@@ -1121,6 +1282,80 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         S.bus.changed("task", tid)
         return {"ok": True, "note": "Task branch kept; delete it with git if no longer needed."}
 
+    # ------------------------------------------------------------ media previews (images, 3D models)
+    MEDIA_KINDS = {".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image", ".svg": "image",
+                   ".glb": "model", ".gltf": "model", ".obj": "model", ".stl": "model", ".ply": "model"}
+    MAX_MEDIA_BYTES = 60 * 1024 * 1024
+
+    def media_roots(t: Dict[str, Any]) -> List[Path]:
+        """Where a run's files live: its isolated worktree first, then the project folder."""
+        roots: List[Path] = []
+        if t.get("worktree") and Path(t["worktree"]).is_dir():
+            roots.append(Path(t["worktree"]))
+        p = S.db.get("projects", t["project_id"]) if t.get("project_id") else None
+        if p and Path(p["path"]).is_dir():
+            roots.append(Path(p["path"]))
+        return roots
+
+    def media_kind(path: str) -> Optional[str]:
+        return MEDIA_KINDS.get(Path(path).suffix.lower())
+
+    @app.get("/api/tasks/{tid}/media")
+    async def task_media(tid: str):
+        """Images and 3D models a run created or changed, newest first (for inline previews)."""
+        root_task = must("tasks", tid)
+        tasks = [root_task] + S.db.q("SELECT * FROM tasks WHERE parent_id=?", (tid,))
+        found: Dict[str, Dict[str, Any]] = {}
+        for t in tasks:
+            roots = media_roots(t)
+            names = set((t.get("artifacts") or {}).get("files") or [])
+            in_place = not (t.get("worktree") and Path(t["worktree"]).is_dir())
+            for root in roots[:1]:
+                if gitops.is_repo(root):
+                    for st in await asyncio.to_thread(gitops.status, root):
+                        names.add(st["path"].split(" -> ")[-1].strip('"'))
+            since = (t.get("started_at") or t.get("created_at") or 0) - 2
+            for rel in names:
+                kind = media_kind(rel)
+                if not kind:
+                    continue
+                for root in roots:
+                    try:
+                        f = resolve_in_workspace(root, rel)
+                    except PermissionDenied:
+                        continue
+                    if not f.is_file():
+                        continue
+                    stat = f.stat()
+                    # in the shared project folder, only files this run touched (not older edits of yours)
+                    if in_place and stat.st_mtime < since:
+                        break
+                    if stat.st_size <= MAX_MEDIA_BYTES:
+                        found[f"{t['id']}:{rel}"] = {"task_id": t["id"], "path": rel, "name": f.name, "kind": kind,
+                                                     "size": stat.st_size, "mtime": stat.st_mtime}
+                    break
+        return sorted(found.values(), key=lambda m: -m["mtime"])[:24]
+
+    @app.get("/api/tasks/{tid}/file")
+    async def task_file(tid: str, path: str):
+        """Serve one preview file from a run's workspace (media types only, never outside it)."""
+        t = must("tasks", tid)
+        if not media_kind(path):
+            raise HTTPException(415, "Only images and 3D models can be previewed.")
+        for root in media_roots(t):
+            try:
+                f = resolve_in_workspace(root, path)
+            except PermissionDenied as e:
+                err(e, 403)
+            if f.is_file():
+                if f.stat().st_size > MAX_MEDIA_BYTES:
+                    raise HTTPException(413, "File is too large to preview.")
+                types = {".svg": "image/svg+xml", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json",
+                         ".obj": "text/plain", ".stl": "model/stl", ".ply": "application/octet-stream"}
+                return FileResponse(f, media_type=types.get(f.suffix.lower()),
+                                    headers={"Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+        raise HTTPException(404, "File not found in this run's workspace.")
+
     @app.get("/api/tasks/{tid}/diff")
     async def task_diff(tid: str):
         t = must("tasks", tid)
@@ -1178,7 +1413,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             await approve_plan(aid[5:], body)
             return {"ok": True}
         try:
-            return S.orch.decide(aid, bool(body.get("approved")), body.get("note", ""))
+            return S.orch.decide(aid, bool(body.get("approved")), body.get("note", ""), bool(body.get("always")))
         except InvalidTransition as e:
             err(e, 409)
 

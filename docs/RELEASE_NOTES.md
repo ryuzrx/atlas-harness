@@ -1,5 +1,179 @@
 # Release notes
 
+## 0.5.10 — 2026-11-08
+
+### Chat and work improvements
+
+- Added prompt enhancement, optional automatic teams, parallel model comparisons, and more useful agent customization.
+- Reworked integrations and customizations with clearer setup and app-focused discovery.
+- Added a community skills pack with 388 open-source skills and source attribution.
+- Removed raw logs from Chat and Work activity views.
+
+### Reliability
+
+- Fixed macOS backend startup and made startup diagnostics easier to recover.
+- Automatic teams now apply their step budget across native and connected agent runtimes.
+- The updater remains enabled: it checks after launch and every six hours, validates the download, then asks before installing.
+
+
+## 0.5.9 — 2026-11-07
+
+### Clickable files and folders
+
+- File and folder paths in replies are links. Click one to open it, or Option-click to show it in Finder. This covers Markdown links like `[Header.tsx](src/components/Header.tsx)` and paths written as inline code, like `src/app.ts`.
+- Relative paths open from the run's own copy of your project first, then the project folder. Atlas only opens files in your home folder or the project.
+
+### Clearer final replies
+
+- When a run finishes, the agent's last message leads with the outcome, links each file it changed with what changed, says how it checked the work, and notes anything left for you.
+
+## 0.5.8 — 2026-11-07
+
+### Updates
+
+- Atlas checks for new versions on its own and asks before updating. Choose **Update Now**, **Later**, or **Skip This Version**. You can also choose **Atlas › Check for Updates…** at any time.
+- Updates download from this project's GitHub releases. They're checked against the release's checksum and Atlas's app identity before anything is replaced. If the swap fails, your current version is put back.
+- Atlas restarts to finish updating. Anything that was running picks back up afterwards.
+
+### Fixes
+
+- The Dynamic Island no longer shows an empty question and "Thinking" under the list of working chats.
+- The session panel now points to the Access menu for attaching a project, and the chat footer explains that git changes ask first.
+
+## 0.5.7 — 2026-11-07
+
+### No step limit
+
+- Agents no longer stop after a fixed number of steps. A run keeps going until the agent finishes, so large multi-file tasks don't end with "Stopped after reaching the step limit".
+- An agent that gets stuck repeating the same response still stops on its own.
+- The "Effort per task" setting and the per-agent "Max steps" field are gone.
+
+## 0.5.6 — 2026-11-07
+
+### Attachments up to 2 GB
+
+- Attach files up to 2 GB. Text under 200 KB and images under 4 MB still go straight to the model. Anything larger, and binary files such as zips, videos and databases, is streamed to disk instead of being pasted into the prompt.
+- Atlas opens large files with its tools: it reads parts of them, searches them, or inspects them with terminal commands. This works in chats without a project too. Only the files you attached are readable, and nothing is copied into your project.
+- Each file shows an upload progress bar in the composer. Send waits until uploads finish, and removing a file cancels its upload.
+- Deleting a chat also deletes the files uploaded to it.
+- Large files upload in 8 MB pieces, so the app never holds a whole file in memory.
+
+### Stability
+
+- If the app window's web content stops (for example under memory pressure), Atlas reloads it instead of leaving a blank window. Running work keeps going and reappears.
+
+## 0.5.5 — 2026-11-06
+
+### Auto-resume
+
+- If Atlas quits, crashes or restarts mid-run, agent and Work runs pick back up in the same workspace. The agent is told which steps it already took and continues from there. Each run resumes automatically at most twice, and resumed runs are marked **Resumed**.
+- Plain model replies cut off by a restart continue from the text saved so far instead of ending with "Interrupted by restart."
+- When the connection drops, a **Reconnecting…** pill appears above the composer. The chat reloads cleanly when it comes back.
+
+### Tools are automatic
+
+- The Tools menu, Read only access and the Ask first toggle are gone. Chats in a project, including Work chats, always get files, terminal, git, memory and connectors, and use them without asking.
+- Chats without a project stay plain model chats, so they stream fast. The project picker moved into the Access menu.
+- Blocked commands, such as deleting the whole disk, stay blocked. Computer Use still asks for consent.
+
+### Git is the only thing that asks
+
+- Git commands that change history or the remote (commit, push, merge, rebase, reset, tag, revert, clean, branch deletes) ask first unless your message asks for git work. Words like "commit", "push", "merge", "branch" or "PR" count as asking. Status, diff and log never ask.
+
+### Agents
+
+- Tool calls that models print as text in XML-style formats, such as DeepSeek's `<｜DSML｜ invoke>` or `<invoke name="…">`, now run as real tool calls. The markup no longer shows up as the reply.
+- Tool steps are clearer: an icon for every tool, plain-English labels, file names highlighted within their path, exit codes on failed commands, and a larger output view.
+
+## 0.5.4 — 2026-11-06
+
+### Multiple chats
+
+- A spinning ring marks every chat that is still working, in both the Chat list and under each Work project. A collapsed project shows it when any of its chats is working.
+- The Dynamic Island shows working chats. When closed, it shows a spinner and how many chats are working. When open, it lists them, and you tap one to jump to it.
+- The island now also tracks chats that stream straight from a model, not only agent runs.
+
+### Performance
+
+- Streaming replies no longer redraw every message in the chat. Only the reply being written updates, so long chats stay smooth.
+- The session panel no longer redraws on every streamed token.
+
+## 0.5.3 — 2026-11-06
+
+### Chat
+
+- Redesigned chat. Replies read as full-width serif text with no header block, your messages sit in a grey bubble, and the copy, read-aloud and model details sit in a quiet row under each reply.
+- While a model is working you see a "Thinking" or "Working" line with a live timer that drops open to show each step. Finished runs fold into "Worked for 38s".
+- Send a message while Atlas is working to stop the current reply and redirect it. The stopped reply is marked "You stopped after 5s".
+- Errors show in a red box, including on replies you stopped.
+- The composer is smaller: Agent, Access, Tools and Ask first are icon buttons that only show a label when changed, and the model picker sits beside the send button.
+
+### Multiple chats
+
+- Several chats can run at once, including Work chats that use the same model. The sidebar marks every chat that is still working.
+- Open up to four chats side by side with the new split button, each with its own model.
+- Switching away from a chat mid-reply and coming back no longer freezes the reply.
+
+### Models
+
+- Models that don't report a context window now get a known size from their name, so the context meter works for most cloud models. Estimates are labeled.
+
+### Dynamic Island
+
+- Redesigned Ask Atlas panel: quick-start chips, a larger multi-line input, a chat-style reply, animated thinking dots, a model status pill and a close button.
+
+## 0.5.2 — 2026-11-06
+
+### Getting started
+
+- First-launch setup offers OpenRouter, Groq, Google Gemini, Mistral, Cohere, NVIDIA NIM, Hugging Face Inference, Cerebras, and Fireworks AI. Free tiers, evaluation access, monthly credits, and one-time trials are labeled separately, with links to current provider limits. Your own account and API key are required.
+- Setup tests the connection before saving and lets you choose a model from the provider's live catalog. OpenRouter setup only lists free model routes. Other providers may list paid models; your account plan controls eligibility and billing.
+- The model you choose during setup carries into your first chat. A new **Start coding** action opens Work so you can choose a project folder.
+
+## 0.5.1 — 2026-11-06
+
+### Approvals
+
+- "Always allow" now really stops asking: Atlas remembers the exact command you approved and runs it without a prompt next time. Blocked commands stay blocked. It's available in the chat approval card, the Dynamic Island and the menu bar.
+- Auto-approve no longer asks about everyday commands that hide errors with `2>/dev/null` or write to temporary folders. Writing into system paths still asks.
+- Auto-approve now also applies to Claude Code and Codex agents.
+
+### Menu bar
+
+- The menu bar item uses the Atlas logo, with a dot while Atlas works, a ring when something needs you and a tick when a run finishes, plus a count of pending items.
+- The menu has a status header, a "Needs you" section with Allow / Always allow / Deny, quick actions (New Chat, Ask Atlas in the Island, Projects, Open Atlas) with shortcuts, and the Dynamic Island switches.
+
+### Previews
+
+- Runs show the images and 3D models an agent creates or changes, right in the chat, including files made by commands such as Blender exports.
+- 3D models (glTF/GLB, OBJ, STL, PLY) open in a built-in viewer you can rotate and zoom, with a large view. Images open full size.
+- Only image and model files from the run's own folder can be previewed.
+
+## 0.5.0 — 2026-11-06
+
+### Dynamic Island
+
+- Atlas now lives in the notch (or a virtual notch on displays without one) as a Dynamic Island with a glowing orb. The orb blinks, follows the pointer and reacts to what Atlas is doing: planning, working, done, or needing you.
+- While agents work, the island shows the latest step, such as the command it ran or the file it edited.
+- Hover or click to open it. Ask Atlas a question right from the island and pick the model to use; replies stream in and can be opened in the main window.
+- Approve, always allow, or deny commands and answer agent questions from the island or the new menu bar menu. Approving anywhere clears the request everywhere.
+- Atlas reports its runs to Coucou as the agent "atlas". When Coucou or Vorssaint is running, Atlas's island leaves the notch to them and shows approvals as a card under the menu bar.
+- Closing the main window keeps Atlas running for the island and menu bar; reopen it from the Dock or the menu.
+
+### Agents and projects
+
+- Project chats run as agents with file, terminal and Git tools, so Atlas runs commands instead of printing them.
+- Auto-approve per chat: everyday commands run without asking, while deleting files, git push or reset, chmod, kill, piping downloads to a shell and publishing still ask. Blocked commands stay blocked.
+- Runs show a live, Claude-style list of each command and file action with its output. The Session panel shows progress, changed files and context.
+- Projects in the Work sidebar are collapsible groups with their chats, newest first. Project chats stay in Work and no longer appear in Chat history.
+
+### Interface and fixes
+
+- Interface size uses native page zoom, so everything scales evenly.
+- Resizing the window no longer flashes grey; side panels no longer cover the chat; composer controls wrap with Send kept in place.
+- Fixed the previous chat briefly showing when switching chats.
+- Softer spring motion, press feedback, system reduced-motion support, and a quiet starfield on the empty Chat and Work screens in dark theme.
+
 ## 0.4.0 — 2026-11-05
 
 ### Chat access and computer use

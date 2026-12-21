@@ -22,11 +22,11 @@ export interface Preset {
 export const CATEGORIES: { id: Preset["category"]; label: string; icon: React.ElementType; blurb: string }[] = [
   { id: "local", label: "On this Mac", icon: Cpu, blurb: "Private and free. Nothing leaves your computer." },
   { id: "cloud", label: "Cloud API", icon: Cloud, blurb: "Your own API key, stored in the macOS Keychain." },
-  { id: "cli", label: "Agent CLI", icon: TerminalSquare, blurb: "Claude Code or Codex with your existing sign-in." },
+  { id: "cli", label: "Agent runtime", icon: TerminalSquare, blurb: "Atlas Runtime, Claude Code, or Codex with your existing sign-in." },
 ];
 
 const ICON_ALIASES: Record<string, string> = {
-  openai: "openai", chatgpt: "openai", codex: "openai", codex_cli: "openai", codex_oss: "openai",
+  openai: "openai", chatgpt: "openai", codex: "openai", codex_cli: "openai", codex_oss: "openai", hermes_cli: "atlas", atlas_runtime: "atlas",
   anthropic: "anthropic", claude: "anthropic", claude_code: "claudecode", claudecode: "claudecode",
   google: "gemini", gemini: "gemini", openrouter: "openrouter", groq: "groq", deepseek: "deepseek",
   mistral: "mistral", mistralai: "mistral", xai: "xai", together: "together", togetherai: "together",
@@ -91,7 +91,7 @@ export function isConnected(p: Preset, providers: Provider[]) {
 type TestResult = { ok: boolean; error?: string; count?: number | null; models?: string[]; note?: string; version?: string };
 
 /** Fields + Test + Connect for one preset. Test never saves anything; Connect stores the key in the Keychain. */
-export function ConnectForm({ preset: p, onConnected, compact }: { preset: Preset; onConnected?: (provider: Provider, test: TestResult | null) => void; compact?: boolean }) {
+export function ConnectForm({ preset: p, onConnected, compact, verifyBeforeConnect = false }: { preset: Preset; onConnected?: (provider: Provider, test: TestResult | null) => void; compact?: boolean; verifyBeforeConnect?: boolean }) {
   const [name, setName] = useState(""); const [url, setUrl] = useState(p.base_url || ""); const [key, setKey] = useState("");
   const [models, setModels] = useState(""); const [binary, setBinary] = useState("");
   const [test, setTest] = useState<TestResult | null>(null);
@@ -99,7 +99,7 @@ export function ConnectForm({ preset: p, onConnected, compact }: { preset: Prese
   const { busy, run } = useAction();
   useEffect(() => { setUrl(p.base_url || ""); setName(""); setKey(""); setModels(""); setBinary(""); setTest(null); }, [p.id]);
   useEffect(() => { setTest(null); }, [url, key, binary]);
-  const cli = p.kind === "claude_code" || p.kind === "codex_cli";
+  const cli = p.kind === "hermes_cli" || p.kind === "claude_code" || p.kind === "codex_cli";
   const body = () => {
     const config: any = { ...(p.config || {}) };
     if (models.trim()) {
@@ -117,12 +117,21 @@ export function ConnectForm({ preset: p, onConnected, compact }: { preset: Prese
     finally { setTesting(false); }
   };
   const connect = async () => {
-    const r = await run("c", () => api<Provider>("/providers", { body: body() }), `${name || p.label} connected`);
-    if (r) { await api(`/providers/${r.id}/test`, { body: {} }).catch(() => {}); onConnected?.(r, test); }
+    let checked = test;
+    const r = await run("c", async () => {
+      const config = body();
+      if (verifyBeforeConnect) {
+        checked = await api<TestResult>("/providers/test-config", { body: config });
+        setTest(checked);
+        if (!checked.ok) return null;
+      }
+      return api<Provider>("/providers", { body: config });
+    }, verifyBeforeConnect ? undefined : `${name || p.label} connected`);
+    if (r) { await api(`/providers/${r.id}/test`, { body: {} }).catch(() => {}); onConnected?.(r, checked); }
   };
   const missing = (p.needs_key && !key) || (!cli && p.kind !== "anthropic" && p.kind !== "ollama" && !url);
   return (
-    <div className="space-y-3.5">
+    <fieldset disabled={!!busy || testing} className="min-w-0 space-y-3.5">
       {!compact && (
         <div className="flex items-start gap-3">
           <ProviderTile label={p.label} size={42} providerKey={p.id} />
@@ -151,12 +160,12 @@ export function ConnectForm({ preset: p, onConnected, compact }: { preset: Prese
       )}
       {!compact && (cli || p.kind === "openai_compat") && (
         <Field label={cli ? "Model names / aliases (optional)" : "Extra model IDs (optional)"}
-          hint={p.kind === "claude_code" ? "Defaults: opus, sonnet, haiku." : p.kind === "codex_cli" ? "Leave empty to use your Codex default model." : "Only needed for servers that don't list their models."}>
+          hint={p.kind === "hermes_cli" ? "Leave empty to use the model configured in Atlas Runtime." : p.kind === "claude_code" ? "Defaults: opus, sonnet, haiku." : p.kind === "codex_cli" ? "Leave empty to use your Codex default model." : "Only needed for servers that don't list their models."}>
           <Input value={models} onChange={(e) => setModels(e.target.value)} placeholder="comma separated" /></Field>
       )}
       {!compact && cli && (
         <Field label="CLI path (optional)" hint="Found automatically in PATH, ~/.local/bin, Homebrew and npm global folders.">
-          <Input value={binary} onChange={(e) => setBinary(e.target.value)} placeholder={p.kind === "claude_code" ? "~/.local/bin/claude" : "/opt/homebrew/bin/codex"} /></Field>
+          <Input value={binary} onChange={(e) => setBinary(e.target.value)} placeholder={p.kind === "hermes_cli" ? "~/.local/bin/hermes" : p.kind === "claude_code" ? "~/.local/bin/claude" : "/opt/homebrew/bin/codex"} /></Field>
       )}
 
       {test && (
@@ -177,10 +186,10 @@ export function ConnectForm({ preset: p, onConnected, compact }: { preset: Prese
 
       <div className="flex items-center justify-end gap-2 pt-1">
         <Button onClick={runTest} disabled={missing || testing} busy={testing}>Test</Button>
-        <Button variant="primary" onClick={connect} disabled={missing} busy={busy === "c"}>{test?.ok ? "Connect" : "Connect anyway"}</Button>
+        <Button variant="primary" onClick={connect} disabled={missing || testing} busy={busy === "c"}>{verifyBeforeConnect ? "Test and connect" : test?.ok ? "Connect" : "Connect anyway"}</Button>
       </div>
       {!test && !missing && <div className="-mt-2 text-right text-xs text-ink-3">Test checks the endpoint without saving anything.</div>}
-    </div>
+    </fieldset>
   );
 }
 

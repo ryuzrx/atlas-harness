@@ -8,6 +8,7 @@ Two tool protocols:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import re
 import time
@@ -99,7 +100,40 @@ def _bare_json_objects(text: str) -> List[str]:
     return out
 
 
+# XML-style calls some models print as text instead of using the API's tool calls, e.g. DeepSeek's
+# <｜DSML｜ invoke name="run_command"><｜DSML｜ parameter name="command" string="true">ls</｜DSML｜ parameter>
+# and the plain <invoke name="..."><parameter name="...">...</parameter></invoke> form.
+INVOKE_BLOCK = re.compile(r"<[^<>]*?\binvoke\s+name=\"([^\"]+)\"[^<>]*>(.*?)</[^<>]*?\binvoke\s*>", re.S)
+PARAM_BLOCK = re.compile(r"<[^<>]*?\bparameter\s+name=\"([^\"]+)\"([^<>]*)>(.*?)</[^<>]*?\bparameter\s*>", re.S)
+CALLS_WRAPPER = re.compile(r"<[^<>]*?\b(?:function_)?calls\s*>|</[^<>]*?\b(?:function_)?calls\s*>")
+
+
+def _parse_invoke_calls(text: str) -> List[Dict[str, Any]]:
+    calls = []
+    for i, m in enumerate(INVOKE_BLOCK.finditer(text)):
+        args: Dict[str, Any] = {}
+        for p in PARAM_BLOCK.finditer(m.group(2)):
+            name, attrs, raw = p.group(1), p.group(2), p.group(3).strip()
+            value: Any = raw
+            if 'string="false"' in attrs or 'string="true"' not in attrs:
+                try:
+                    value = json.loads(raw)   # numbers, booleans, objects; plain text stays text
+                except ValueError:
+                    value = raw
+            args[name] = value
+        calls.append({"id": f"text_{i}", "name": m.group(1), "arguments": args})
+    return calls
+
+
+def strip_tool_markup(text: str) -> str:
+    """Remove printed tool-call markup so it never shows up as the reply."""
+    return CALLS_WRAPPER.sub("", INVOKE_BLOCK.sub("", text or "")).strip()
+
+
 def parse_text_tool_calls(text: str) -> List[Dict[str, Any]]:
+    invoked = _parse_invoke_calls(text or "")
+    if invoked:
+        return invoked[:1]
     calls = []
     blocks = [m.group(1) for m in TOOL_BLOCK.finditer(text)] or _bare_json_objects(text)
     for i, raw in enumerate(blocks):
@@ -125,7 +159,7 @@ class AgentRunner:
         self.router = router
 
     async def run(self, *, agent: Dict[str, Any], system_prompt: str, task_prompt: str, ctx: ToolContext,
-                  emit: Emit, max_steps: int, checkpoint: Callable[[int, Dict[str, Any]], None],
+                  emit: Emit, max_steps: int = 0, checkpoint: Callable[[int, Dict[str, Any]], None],
                   on_token: Optional[Callable[[str], Awaitable[None]]] = None) -> Dict[str, Any]:
         prov = self.router.get(agent["provider_id"])
         model = agent["model"]
@@ -148,13 +182,15 @@ class AgentRunner:
         msgs: List[Dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": task_prompt}]
         params = dict(agent.get("params") or {})
         budget = int((agent.get("config") or {}).get("context_budget") or 16000)
+        max_steps = max(0, min(int(max_steps or (agent.get("config") or {}).get("max_steps") or 0), 100))
         params.setdefault("num_ctx", min(max(budget + 4096, 8192), 131072))
         await emit("agent_started", {"model": model, "provider": prov.name, "provider_kind": prov.kind, "tool_mode": mode,
                                       "context_budget": budget})
         nudged = 0
         recent: List[str] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0}
-        for step in range(1, max_steps + 1):
+        # No step limit: the agent works until it finishes. The repeat guard below still stops a stuck loop.
+        for step in itertools.count(1):
             msgs = compact(msgs, budget)
             est = messages_tokens(msgs)
             await emit("llm_request", {"step": step, "est_prompt_tokens": est, "messages": len(msgs)})
@@ -173,7 +209,7 @@ class AgentRunner:
                 if calls:
                     mode = "text"  # keep the conversation consistent with what the model actually does
                     msgs[0]["content"] += "\n\n" + text_protocol_instructions(schemas)
-            visible = TOOL_BLOCK.sub("", res.text).strip() if mode == "text" else res.text.strip()
+            visible = strip_tool_markup(TOOL_BLOCK.sub("", res.text) if mode == "text" else res.text)
             await emit("llm_response", {"step": step, "latency_ms": round((time.perf_counter() - t0) * 1000),
                                          "usage": res.usage, "tool_calls": len(calls)})
             if visible:
@@ -197,7 +233,12 @@ class AgentRunner:
                     msgs.append({"role": "user", "content": "No tool call detected. Continue working with the tools, or call "
                                                             "`finish` with a summary if the task is complete."})
                     continue
-                return {"status": "completed", "summary": visible or res.text, "verification": "", "steps": step,
+                # Never fall back to the provider's raw text here: it may contain an
+                # unparsed tool protocol (for example DSML control tokens), which
+                # strip_tool_markup deliberately removed from the visible reply.
+                summary = visible or "The model returned tool instructions Atlas could not interpret. Try again or choose another model."
+                status = "completed" if visible else "failed"
+                return {"status": status, "summary": summary, "verification": "", "steps": step,
                         "usage": usage_total, "note": "Agent ended without calling finish."}
             for call in calls:
                 shown_args = _short_args(call["arguments"])
@@ -223,8 +264,10 @@ class AgentRunner:
                               "messages": len(msgs)})
             if ctx.finished:
                 return {**ctx.finished, "steps": step, "usage": usage_total}
-        return {"status": "failed", "summary": f"Stopped after reaching the step limit ({max_steps}).", "verification": "",
-                "steps": max_steps, "usage": usage_total}
+            if max_steps and step >= max_steps:
+                await emit("error", {"message": f"Agent reached its {max_steps}-step usage cap."})
+                return {"status": "failed", "summary": f"Stopped after {max_steps} model steps to stay within the automatic team usage cap.",
+                        "verification": "", "steps": step, "usage": usage_total}
 
 
 def _short_args(args: Dict[str, Any]) -> Dict[str, Any]:
