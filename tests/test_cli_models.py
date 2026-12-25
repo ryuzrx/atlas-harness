@@ -118,3 +118,15 @@ def test_a_signed_out_claude_says_what_to_do(tmp_path):
         pass
     with pytest.raises(ProviderError, match="claude auth login"):
         asyncio.run(claude.run_agent(run_id="r", prompt="hi", system="", cwd=str(tmp_path), model="claude-opus-5-6", permissions={}, on_event=quiet, timeout=20))
+
+
+def test_codex_says_when_the_account_cannot_use_a_model(tmp_path):
+    fake = tmp_path / "codex"
+    (tmp_path / "said").write_text(json.dumps({"type": "turn.failed", "error": {"message": "The 'some-model' model is not supported when using Codex with a ChatGPT account."}}))
+    fake.write_text(f"#!/bin/sh\ncat >/dev/null\ncat '{tmp_path}/said'\n")
+    fake.chmod(0o755)
+
+    async def quiet(*_):
+        pass
+    with pytest.raises(ProviderError, match="some-model in Codex. Pick another"):
+        asyncio.run(provider(CodexProvider, {"binary": str(fake)}).run_agent(run_id="r", prompt="hi", system="", cwd=str(tmp_path), model="some-model", permissions={}, on_event=quiet, timeout=20))

@@ -478,6 +478,9 @@ class CodexProvider(CLIAgentProvider):
                 final["usage"] = ev.get("usage") or {}
             elif t in ("turn.failed", "error"):
                 msg = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else ev.get("message")
+                if "not supported when using codex with a chatgpt account" in str(msg).lower():
+                    name = str(msg).split("'")
+                    raise ProviderError(f"Your ChatGPT account can't use {name[1] if len(name) > 2 else 'this model'} in Codex. Pick another model and send it again.", retryable=False)
                 raise ProviderError(f"Codex error: {msg}", retryable=False)
 
         await self._stream(run_id, argv, cwd, prompt, on_line, timeout)
