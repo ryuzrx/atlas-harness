@@ -249,7 +249,8 @@ class ChatService:
         # A project or Web search toggle grants tools when they are relevant; it should not
         # force ordinary conversation through an agent plan/tool/finish loop. File and fresh
         # information requests still take the full tool path, with all existing permissions.
-        if mode == "model" and not _needs_workspace_tools(content, attachments):
+        ide = bool(cfg.get("ide") and cfg.get("project_id"))
+        if mode == "model" and not ide and not _needs_workspace_tools(content, attachments):
             if cfg.get("project_id"):
                 tools = [tool for tool in tools if tool == "web"]
             if web_search and not _needs_web_search(content):
@@ -336,6 +337,12 @@ class ChatService:
                     raise ChatError("Choose an agent in the Agent menu.")
             else:
                 agent = self._assistant_agent(cfg)
+            live: Dict[str, Any] = {}
+            if ide:
+                backup = cfg.get("backup") if isinstance(cfg.get("backup"), dict) else {}
+                usable = backup.get("model") and backup.get("provider_id") in self.router.providers
+                live = {"ide": True, "prove": cfg.get("prove") is not False,
+                        "backup_agent_id": self._assistant_agent(backup)["id"] if usable else None}
             task_prompt = self._context_prompt(cid, prompt, user["id"])
             if cfg.get("system"):
                 task_prompt = f"Additional instructions from the user:\n{cfg['system'].strip()}\n\n{task_prompt}"
@@ -347,7 +354,7 @@ class ChatService:
                                                "conversation_id": cid,
                                                "reasoning_effort": cfg.get("reasoning_effort"),
                                                "computer_consent_for": cfg.get("computer_consent_for"),
-                                               "web_search": web_search,
+                                               "web_search": web_search, **live,
                                                "auto_approve": cfg.get("auto_approve") is not False}})
             label = {"mode": "agent", "agent_id": agent["id"], "agent_name": agent["name"]}
         else:

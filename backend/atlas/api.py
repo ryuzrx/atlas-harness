@@ -25,6 +25,8 @@ from .computer_use import ComputerUseBroker, ComputerUseError
 from .config import DEFAULT_SETTINGS
 from .db import DB, new_id, now
 from .events import EventBus
+from .ide import routes as ide_routes
+from .ide.service import IDE
 from .mcp import MCPManager
 from .orchestrator import InvalidTransition, Orchestrator
 from .providers import KIND_LABELS, KINDS, ModelRouter, ProviderError
@@ -56,6 +58,7 @@ class State:
     pull_tasks: Dict[str, asyncio.Task]
     active_pulls: Dict[str, Dict[str, Any]]
     computer: ComputerUseBroker
+    ide: IDE
 
 
 S = State()
@@ -71,12 +74,14 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         S.mcp = MCPManager()
         S.mcp.configure(S.db.setting("integrations.mcp_servers") or [])
         S.computer = ComputerUseBroker()
-        S.orch = Orchestrator(S.db, S.bus, S.router, S.mcp, S.computer)
+        S.ide = IDE(S.db, S.bus, S.router)
+        S.orch = Orchestrator(S.db, S.bus, S.router, S.mcp, S.computer, S.ide)
         S.orch.start()
         S.chat = ChatService(S.db, S.bus, S.router, S.orch)
         S.pull_tasks = {}
         S.active_pulls = {}
         S.chat.recover()
+        S.ide.recover()
         health_task = asyncio.ensure_future(S.router.health_all())
         try:
             yield
@@ -86,6 +91,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             for task in S.pull_tasks.values():
                 task.cancel()
             await asyncio.gather(*S.pull_tasks.values(), return_exceptions=True)
+            await S.ide.stop_all()
             await S.chat.stop_all()
             await S.orch.stop()
             await S.mcp.shutdown()
@@ -1027,7 +1033,9 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
     @app.delete("/api/projects/{pid}")
     async def delete_project(pid: str):
         must("projects", pid)
+        await S.ide.runs.stop(pid)
         S.db.delete("projects", pid)
+        await asyncio.to_thread(S.ide.history.forget, pid)
         S.bus.changed("project", pid)
         return {"ok": True, "note": "Removed from ATLAS. Files on disk were not touched."}
 
@@ -1580,6 +1588,8 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             "tasks": S.db.q("SELECT id, title, status FROM tasks WHERE title LIKE ? ORDER BY created_at DESC LIMIT 8", (like,)),
             "projects": S.db.q("SELECT id, name FROM projects WHERE name LIKE ? LIMIT 8", (like,)),
         }
+
+    app.include_router(ide_routes.build(S, token, must))
 
     # ------------------------------------------------------------ websocket
     @app.websocket("/api/ws")

@@ -64,6 +64,7 @@ DEFAULT_SETTINGS = {
     "general.notify_when_focused": False,
     "models.default_tab": "last",  # last | endpoints | models
     "projects.confirm_remove": True,
+    "projects.home": "",           # where new projects are made; empty = ~/Atlas Projects
     "projects.sort": "name",       # name | added
     "projects.history_limit": 25,  # commits shown in a project's history
     "models.default_sort": "name", # name | size | context
