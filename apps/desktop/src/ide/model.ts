@@ -54,7 +54,8 @@ export const savePick = (p: Pick) => localStorage.setItem(PICK, JSON.stringify(p
 export function aiName(p: Pick | null, providers: Provider[], models: Model[]) {
   if (!p) return "Pick an AI";
   const kind = providers.find((x) => x.id === p.provider_id)?.kind;
-  if (kind === "claude_code") return p.model === "default" ? "Claude" : `Claude ${p.model[0].toUpperCase()}${p.model.slice(1)}`;
+  if (kind === "claude_code" && p.model === "default") return "Claude";
+  if (kind === "claude_code" && !p.model.startsWith("claude-")) return `Claude ${p.model[0].toUpperCase()}${p.model.slice(1)}`;
   if (kind === "codex_cli" && p.model === "default") return "Codex";
   return models.find((m) => m.provider_id === p.provider_id && m.name === p.model)?.details?.display_name || p.model;
 }
@@ -62,8 +63,12 @@ export function aiName(p: Pick | null, providers: Provider[], models: Model[]) {
 export function usable(models: Model[], providers: Provider[]) {
   const live = new Map(providers.filter((p) => p.enabled && p.status !== "unavailable" && p.status !== "failed").map((p) => [p.id, p]));
   const rank = (m: Model) => { const i = CODERS.indexOf(live.get(m.provider_id)!.kind); return i < 0 ? 9 : i; };
-  return models.filter((m) => m.name && !m.error && live.has(m.provider_id)).sort((a, b) => rank(a) - rank(b));
+  // Claude is picked by model, so Claude Code's own "default" isn't listed next to them
+  const named = (m: Model) => !(m.name === "default" && live.get(m.provider_id)!.kind === "claude_code" && models.some((x) => x.provider_id === m.provider_id && x.name && x.name !== "default"));
+  return models.filter((m) => m.name && !m.error && live.has(m.provider_id) && named(m)).sort((a, b) => rank(a) - rank(b));
 }
+/** What a group of models is called in the picker. */
+export const groupName = (p?: Provider) => p?.kind === "claude_code" ? "Claude" : p?.kind === "codex_cli" ? "Codex" : p?.name;
 /** Who takes over if the chosen AI stops: the one from Settings, else the first coding agent from a different provider. */
 export function backupFor(p: Pick, models: Model[], providers: Provider[], choice: Prefs["backup"] = "auto"): Pick | undefined {
   if (choice === "off") return undefined;

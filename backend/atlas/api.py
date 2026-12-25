@@ -268,6 +268,8 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             S.router.reload()
         if any(k.startswith("ide.") for k in body):
             await S.ide.editor.tell_all({"t": "prefs", "values": editor_prefs(S.db.settings())})
+        if body.get("ide.plugins") is False:
+            await S.ide.editor.stop()
         S.db.audit("user", "settings", {"keys": list(body)})
         S.bus.changed("settings")
         S.orch.poke()

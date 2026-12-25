@@ -70,7 +70,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
 
   // VS Code's editor, when this build has it; the small built-in one otherwise
   const { data: has } = useApi<{ ready: boolean }>("/ide/editor/ready"), [broken, setBroken] = useState(false);
-  const code = !!has?.ready && !broken && !!project;
+  const code = !!has?.ready && !broken && prefs.plugins && !!project;
   const { data: ed } = useApi<Ed | null>(code ? on("/editor") : null, ["editor"]);
   const frame = useRef<HTMLIFrameElement>(null), early = useRef<any>(null);
   const tell = (body: { open?: string; line?: number; preview?: boolean; run?: string }, focus = true) => {
@@ -103,7 +103,9 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
     if (!models.length || !providers.length) return;
     const ok = usable(models, providers);
     if (pick && ok.some((m) => m.provider_id === pick.provider_id && m.name === pick.model)) return;
-    if (ok[0]) setPickRaw({ provider_id: ok[0].provider_id, model: ok[0].name! });
+    // "opus" from an earlier version becomes the Opus in the list now
+    const next = ok.find((m) => m.provider_id === pick?.provider_id && m.name!.includes(pick.model)) || ok.find((m) => m.provider_id === pick?.provider_id) || ok[0];
+    if (next) setPickRaw({ provider_id: next.provider_id, model: next.name! });
   }, [models, providers]);
 
   // ---- open files --------------------------------------------------------------
@@ -250,6 +252,9 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
   activeFile.current = tab?.kind === "file" ? tab.path : null;
   const agentPage = view === "agent" || !project;
   const codeView = code && !agentPage && isCode(view);
+  // The editor takes a lot of memory, so it only starts once its page is first looked at
+  const [started, setStarted] = useState("");
+  useEffect(() => { if (codeView) setStarted(pid); }, [codeView, pid]);
   const act = (a: Action | "new") => {
     if (a === "settings") return setSettingsOpen(!settingsOpen);
     if (settingsOpen || !project || agentPage) return;
@@ -325,7 +330,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
         </aside><Grip dir="v" size={sideW} set={setSideW} sign={1} min={180} max={480} /></>}
 
         <main className="ide-main">
-          {code && <VsCode ref={frame} pid={pid} shown={codeView} keys={prefs.keys} act={act} failed={(m) => { setBroken(true); toast(m, "bad"); }} up={!!ed} />}
+          {code && started === pid && <VsCode ref={frame} pid={pid} shown={codeView} keys={prefs.keys} act={act} failed={(m) => { setBroken(true); toast(m, "bad"); }} up={!!ed} />}
           {!codeView && !!tabs.length && <div className="ide-tabs" role="tablist" aria-label="Open">{tabs.map((t) => {
             const b = t.kind === "file" ? buffers.current.get(t.path) : undefined, d = dirty(b);
             const I = t.kind === "file" ? File : t.kind === "diff" ? GitCompareArrows : t.kind === "past" ? History : t.kind === "proof" ? BadgeCheck : t.kind === "race" ? GitCompare : AppWindow;
@@ -366,7 +371,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
         </aside></>}
       </>}
       {quick && project && <Quick files={files} close={() => setQuick(false)} open={(p) => void openFile(p)} />}
-      {settingsOpen && <IdeSettings pick={pick} setPick={setPick} models={models} providers={providers} close={() => setSettingsOpen(false)} code={code ? (run) => { setSettingsOpen(false); setView(run === "workbench.view.extensions" ? "plugins" : "files"); tell({ run }); } : undefined} />}
+      {settingsOpen && <IdeSettings pick={pick} setPick={setPick} models={models} providers={providers} close={() => setSettingsOpen(false)} plugins={!!has?.ready} unsaved={code ? ed?.dirty.length || 0 : [...buffers.current.values()].filter(dirty).length} code={code ? (run) => { setSettingsOpen(false); setView(run === "workbench.view.extensions" ? "plugins" : "files"); tell({ run }); } : undefined} />}
     </div>
 
     <footer className="ide-status">

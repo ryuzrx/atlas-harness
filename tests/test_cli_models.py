@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from atlas.providers import ProviderError
 from atlas.providers.cli_agents import ClaudeCodeProvider, CodexProvider, HermesProvider
 
 
@@ -46,10 +47,12 @@ def test_codex_oss_does_not_list_cloud_catalog(tmp_path, monkeypatch):
     assert [m.name for m in models] == ["default", "local-model"]
 
 
-def test_claude_aliases_have_labels_and_are_not_duplicated():
-    models = asyncio.run(provider(ClaudeCodeProvider).list_models())
-    assert [m.name for m in models] == ["default", "opus", "sonnet", "haiku"]
-    assert models[1].details["display_name"] == "Claude Opus"
+def test_claude_models_have_names_and_are_not_duplicated():
+    claude = provider(ClaudeCodeProvider)
+    models = asyncio.run(claude.list_models())
+    assert [m.name for m in models][:2] == ["default", "claude-opus-5-6"]
+    assert models[1].details["display_name"] == "Claude Opus 5.6"
+    assert all(m.details["display_name"] != m.name for m in models)
     assert models[1].details["description"]
     models = asyncio.run(provider(ClaudeCodeProvider, {"models": ["default", "sonnet", "sonnet"]}).list_models())
     assert [m.name for m in models] == ["default", "sonnet"]
@@ -103,3 +106,15 @@ def test_cli_health_cancellation_reaps_process(monkeypatch):
         assert process.terminated
         assert process.calls == 2
     asyncio.run(check())
+
+
+def test_a_signed_out_claude_says_what_to_do(tmp_path):
+    fake = tmp_path / "claude"
+    fake.write_text("#!/bin/sh\ncat >/dev/null\necho '" + json.dumps({"type": "result", "is_error": True, "result": "Failed to authenticate: OAuth session expired and could not be refreshed"}) + "'\n")
+    fake.chmod(0o755)
+    claude = provider(ClaudeCodeProvider, {"binary": str(fake)})
+
+    async def quiet(*_):
+        pass
+    with pytest.raises(ProviderError, match="claude auth login"):
+        asyncio.run(claude.run_agent(run_id="r", prompt="hi", system="", cwd=str(tmp_path), model="claude-opus-5-6", permissions={}, on_event=quiet, timeout=20))

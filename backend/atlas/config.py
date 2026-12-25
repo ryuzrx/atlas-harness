@@ -59,6 +59,7 @@ DEFAULT_SETTINGS = {
     "general.launch_view": "last", # last | chat | work
     # Atlas IDE
     "ide.font_size": 13, "ide.tab_size": 4, "ide.word_wrap": False, "ide.autosave": False, "ide.terminal_font_size": 13,
+    "ide.plugins": True,           # the full VS Code editor; off uses the small built-in one and much less memory
     "ide.prove": True,             # run the app and film it before calling a change done
     "ide.backup": "auto",          # who takes over when an AI drops out: auto | off | {"provider_id", "model"}
     "ide.commands": "auto",        # auto | ask | list: commands an AI runs in an open project

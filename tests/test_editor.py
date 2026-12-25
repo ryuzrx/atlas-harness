@@ -188,6 +188,18 @@ def test_link_records_saves_and_opens_files(client):
         assert any(m["label"] == "Edited a.txt" for m in client.get(base + "/moves").json()["moves"])
 
 
+def test_turning_plugins_off_stops_the_editor(client, monkeypatch):
+    stopped = []
+
+    async def stop():
+        stopped.append(1)
+    monkeypatch.setattr(client.S.ide.editor, "stop", stop)
+    client.put("/api/settings", json={"ide.font_size": 14, "ide.plugins": True})
+    assert not stopped
+    client.put("/api/settings", json={"ide.plugins": False})
+    assert stopped
+
+
 # ---------------------------------------------------------------- the real thing
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node")

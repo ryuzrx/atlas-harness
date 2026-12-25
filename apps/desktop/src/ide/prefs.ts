@@ -6,7 +6,7 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.pl
 
 export interface Prefs {
   fontSize: number; tabSize: number; wrap: boolean; autosave: boolean; termSize: number;
-  prove: boolean; backup: "auto" | "off" | { provider_id: string; model: string }; sendWith: "enter" | "mod_enter"; spellcheck: boolean;
+  plugins: boolean; prove: boolean; backup: "auto" | "off" | { provider_id: string; model: string }; sendWith: "enter" | "mod_enter"; spellcheck: boolean;
   keys: Record<Action, string>;
 }
 
@@ -22,7 +22,7 @@ export function readPrefs(s: Record<string, any> | null | undefined): Prefs {
   const own = s?.["ide.shortcuts"] || {}, b = s?.["ide.backup"];
   return {
     fontSize: within(s?.["ide.font_size"], 9, 28, 13), tabSize: within(s?.["ide.tab_size"], 1, 8, 4), wrap: !!s?.["ide.word_wrap"], autosave: !!s?.["ide.autosave"], termSize: within(s?.["ide.terminal_font_size"], 9, 28, 13),
-    prove: s?.["ide.prove"] !== false, backup: b === "off" || (b && typeof b === "object" && b.provider_id && b.model) ? b : "auto",
+    plugins: s?.["ide.plugins"] !== false, prove: s?.["ide.prove"] !== false, backup: b === "off" || (b && typeof b === "object" && b.provider_id && b.model) ? b : "auto",
     sendWith: s?.["chat.send_key"] === "mod_enter" ? "mod_enter" : "enter", spellcheck: s?.["chat.spellcheck"] !== false,
     keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, a]) => [k, typeof own[k] === "string" && own[k] ? own[k] : a.keys])) as Record<Action, string>,
   };

@@ -4,7 +4,7 @@ import { ArrowUp, BadgeCheck, Check, ChevronDown, Eye, FilePlus2, FlaskConical, 
 import { Model, Provider } from "../api";
 import { cx } from "../components/ui";
 import { usePrefs } from "./prefs";
-import { aiName, Move, Pick, savePick, usable } from "./model";
+import { aiName, groupName, Move, Pick, savePick, usable } from "./model";
 
 const ICONS: Record<string, React.ElementType> = {
   read: Eye, search: Search, edit: Pencil, create: FilePlus2, delete: Trash2, command: SquareTerminal, test: FlaskConical, build: Hammer,
@@ -52,7 +52,7 @@ export function AiPicker({ value, onChange, models, providers, remember = true, 
     {at && <Drop at={at} up={up} onClose={() => setAt(null)} label="Pick an AI">
       {!list.length && <div style={{ padding: "8px 12px" }} className="mute">No AI is connected yet. Add one in Settings.</div>}
       {groups.map((g) => <React.Fragment key={g}>
-        <div className="lab">{providers.find((p) => p.id === g)?.name}</div>
+        <div className="lab">{groupName(providers.find((p) => p.id === g))}</div>
         {list.filter((m) => m.provider_id === g).map((m) => {
           const p = { provider_id: g, model: m.name! }, on = value?.provider_id === g && value.model === m.name;
           return <button key={m.name} role="menuitemradio" aria-checked={on} className="item" onClick={() => { if (remember) savePick(p); onChange(p); setAt(null); }}>

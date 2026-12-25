@@ -6,6 +6,8 @@
 
 - Added an IDE: files, editor, search, git, terminal and chat in one window. It is a screen in Atlas, and its own app built with Rust and Tauri.
 - The code editor in the app is VS Code's open-source one, and it runs VS Code plugins from Open VSX. It asks before a folder or a new publisher is trusted, and plugins are never updated by themselves.
+- Pick Claude models by name: Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2 or Opus 5.5. They run through Claude Code with your own sign-in.
+- The editor starts when you first open it, and can be turned off in Settings to save memory.
 - Say what you want on the first page and Atlas makes the project folder and starts building.
 - Proof: an agent isn't done until Atlas has opened your app, tried the change and recorded a video of it.
 - Time machine: every change an agent, the terminal or you make is kept, and any of it can be undone, deleted files included.

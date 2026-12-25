@@ -202,6 +202,7 @@ class Editor:
                 str(where / "node"), str(where / "server/out/server-main.js"), "--socket-path", str(self.sock), "--without-connection-token",
                 "--server-data-dir", str(self.home), "--extensions-dir", str(self.home / "plugins"), "--shared-data-dir", str(self.home / "shared"),
                 "--accept-server-license-terms", "--telemetry-level", "off",
+                "--reconnection-grace-time", "20",   # a closed window never comes back, and its plugins would stay in memory for hours
                 stdin=asyncio.subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=str(self.home), start_new_session=True)
         finally:
             log.close()

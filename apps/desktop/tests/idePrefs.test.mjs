@@ -11,6 +11,7 @@ test("settings are read, and bad ones fall back", () => {
   const p = readPrefs({ "ide.font_size": 99, "ide.tab_size": "x", "ide.word_wrap": true, "ide.autosave": true, "ide.prove": false, "ide.backup": { provider_id: "p" }, "chat.send_key": "mod_enter", "chat.spellcheck": false, "ide.shortcuts": { side: "mod+alt+s", nope: "mod+x" } });
   assert.deepEqual([p.fontSize, p.tabSize, p.wrap, p.autosave, p.prove, p.backup, p.sendWith, p.spellcheck, p.keys.side, p.keys.open], [28, 4, true, true, false, "auto", "mod_enter", false, "mod+alt+s", "mod+p"]);
   assert.equal("nope" in p.keys, false);
+  assert.deepEqual([d.plugins, readPrefs({ "ide.plugins": false }).plugins], [true, false]);
 });
 test("no two default shortcuts are the same", () => { const k = Object.values(ACTIONS).map((a) => a.keys); assert.equal(new Set(k).size, k.length); });
 test("a shortcut needs a modifier", () => {

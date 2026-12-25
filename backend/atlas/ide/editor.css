@@ -4,4 +4,4 @@
 .monaco-workbench .monaco-dialog-box { box-shadow: none !important; }
 /* where the files live is this computer, so there is nothing to say about it */
 #status\.host, #status\.workbench\.keyboardLayout, #status\.forwardedPorts { display: none !important; }
-.pane-header[aria-label^="127.0.0.1"] .title { font-size: 0; } .pane-header[aria-label^="127.0.0.1"] .title::after { content: "Installed"; font-size: 11px; }
+.pane-header[aria-label^="127.0.0.1"] .title { font-size: 0 !important; } .pane-header[aria-label^="127.0.0.1"] .title::after { content: "Installed"; font-size: 11px; }
