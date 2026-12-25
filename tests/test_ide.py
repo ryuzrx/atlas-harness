@@ -426,3 +426,103 @@ def test_a_page_that_goes_away_lets_go_of_the_event_socket(client):
     while len(api.S.bus.subscribers) > before and time.time() < deadline:
         time.sleep(0.05)
     assert len(api.S.bus.subscribers) == before
+
+
+# ---- settings: each one shown in Atlas IDE has to change something ------------------------------------
+
+def put(client, **values):
+    r = client.put("/api/settings", json={k.replace("__", "."): v for k, v in values.items()})
+    assert r.status_code == 200, r.text
+
+
+def rm_script(cmd):
+    return {"General": [["run_command", {"command": cmd}], ["finish", {"summary": "ok"}]], "Atlas": [["run_command", {"command": cmd}], ["finish", {"summary": "ok"}]]}
+
+
+@pytest.mark.parametrize("how,asks,ran", [("auto", False, True), ("ask", True, True), ("list", False, False)])
+def test_setting_commands(client, repo, how, asks, ran):
+    put(client, ide__commands=how)
+    pid = add(client, repo)
+    use_script(client, rm_script("touch made.txt"))
+    done = chat(client, pid, "make a file", prove=False)
+    asked = 0
+
+    def step():
+        nonlocal asked
+        for a in client.get("/api/approvals").json():
+            if a["status"] == "pending":
+                asked += 1
+                client.post(f"/api/approvals/{a['id']}", json={"approved": True})
+        return done()
+    until(step)
+    assert (bool(asked), (repo / "made.txt").exists()) == (asks, ran)
+
+
+def cli(client, repo, how, race=False):
+    """What a CLI agent such as Claude Code is allowed to do, without starting one."""
+    got, asked = {}, []
+    orch = client.S.orch
+
+    class Fake:
+        kind, name = "claude_code", "Claude Code"
+
+        async def run_agent(self, **kw):
+            got.update(kw["permissions"])
+            return {"text": "ok"}
+
+    async def approval(*a, **k):
+        asked.append(a[2])
+        return True
+    orch._approval = approval
+    task = {"id": "t-cli", "title": "x", "config": {"ide": True, "auto_approve": how == "auto", **({"race": {"id": "r"}} if race else {})}}
+    row = {"id": "t-cli", "title": "x", "status": "running", "config": task["config"], "created_at": now(), "updated_at": now()}
+    client.S.db.insert("tasks", row)
+    settings = {**client.S.db.settings(), "permissions.command_policy": {"auto": "auto", "ask": "allowlist" if race else "ask", "list": "allowlist"}[how]}
+
+    async def emit(*a, **k):
+        return None
+    agent = {"id": "a", "name": "x", "model": "m", "provider_id": None, "config": {}}
+    client.portal.call(lambda: orch._run_cli(task, agent, Fake(), "p", "s", repo, ["read", "write", "shell"], settings, emit))
+    return bool(asked), got["bash_any"]
+
+
+@pytest.mark.parametrize("how,want", [("auto", (False, True)), ("ask", (True, False)), ("list", (False, False))])
+def test_setting_commands_for_claude_and_codex(client, repo, how, want):
+    assert cli(client, repo, how) == want
+
+
+def test_a_race_never_waits_for_an_answer(client, repo):
+    assert cli(client, repo, "ask", race=True) == (False, False)
+
+
+def test_settings_for_local_models(client):
+    client.S.db.x("DELETE FROM providers")
+    for i, url in (("a", "http://127.0.0.1:11434"), ("b", "http://10.0.0.9:11434")):
+        client.S.db.insert("providers", {"id": i, "kind": "ollama", "name": i, "base_url": url, "created_at": now(), "updated_at": now()})
+    put(client, models__keep_alive="1h", models__ollama_url="http://127.0.0.1:9999")
+    live = client.S.router.providers
+    assert live["a"].keep_alive == "1h" and live["a"].base_url == "http://127.0.0.1:9999"
+    assert live["b"].base_url == "http://10.0.0.9:11434"   # someone else's address is left alone
+    put(client, models__keep_alive="-1")
+    assert client.S.router.providers["a"].keep_alive == -1
+
+
+def test_settings_for_style_and_memory_follow_unless_changed_by_hand(client):
+    def make():
+        return client.S.chat._assistant_agent({"provider_id": "p", "model": "m"})
+    make()
+    put(client, agents__default_temperature=0.8, agents__default_context_budget=32000)
+    a = make()
+    assert a["params"]["temperature"] == 0.8 and a["config"]["context_budget"] == 32000
+    client.S.db.update("agents", a["id"], {"params": {"temperature": 0.33}})
+    put(client, agents__default_temperature=0.1)
+    assert make()["params"]["temperature"] == 0.33
+
+
+def test_a_finished_change_sends_a_notification(client, repo):
+    pid, sent = add(client, repo), []
+    real = client.S.bus.broadcast
+    client.S.bus.broadcast = lambda m: (sent.append(m), real(m))[1]
+    use_script(client, {"Atlas": [["finish", {"summary": "ok"}]]})
+    until(chat(client, pid, "say hi", prove=False))
+    until(lambda: [m for m in sent if m.get("kind") == "notify" and m["title"] == "Done"])

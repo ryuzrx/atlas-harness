@@ -1,5 +1,6 @@
 // Shared shapes and small helpers for the IDE.
 import { api, Model, Provider, TOKEN } from "../api";
+import type { Prefs } from "./prefs";
 
 export type View = "agent" | "files" | "search" | "git" | "proof" | "time" | "point" | "race";
 export interface MoveFile { path: string; status: "A" | "M" | "D" | "T"; added: number; removed: number }
@@ -63,8 +64,10 @@ export function usable(models: Model[], providers: Provider[]) {
   const rank = (m: Model) => { const i = CODERS.indexOf(live.get(m.provider_id)!.kind); return i < 0 ? 9 : i; };
   return models.filter((m) => m.name && !m.error && live.has(m.provider_id)).sort((a, b) => rank(a) - rank(b));
 }
-/** Who takes over if the chosen AI stops: the first coding agent from a different provider. */
-export function backupFor(p: Pick, models: Model[], providers: Provider[]): Pick | undefined {
+/** Who takes over if the chosen AI stops: the one from Settings, else the first coding agent from a different provider. */
+export function backupFor(p: Pick, models: Model[], providers: Provider[], choice: Prefs["backup"] = "auto"): Pick | undefined {
+  if (choice === "off") return undefined;
+  if (typeof choice === "object") return choice.provider_id === p.provider_id && choice.model === p.model ? undefined : choice;
   const m = usable(models, providers).find((x) => x.provider_id !== p.provider_id && CODERS.includes(providers.find((y) => y.id === x.provider_id)?.kind || ""));
   return m ? { provider_id: m.provider_id, model: m.name! } : undefined;
 }

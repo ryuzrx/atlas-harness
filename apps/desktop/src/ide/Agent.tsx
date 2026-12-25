@@ -4,16 +4,17 @@ import { api, Model, pickFolder, Project, Provider } from "../api";
 import { useAction } from "../components/ui";
 import { backupFor, Pick } from "./model";
 import { AiPicker, Composer } from "./parts";
+import { usePrefs } from "./prefs";
 
 /** Say what you want. Atlas makes the folder, adds the project and the AI starts building in it. */
 export function AgentPage({ projects, models, providers, pick, setPick, opened, started, prove, setProve }: {
   projects: Project[]; models: Model[]; providers: Provider[]; pick: Pick | null; setPick: (p: Pick) => void; opened: (id: string) => void; started: (id: string, conversation: string) => void; prove: boolean; setProve: (v: boolean) => void;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(""), prefs = usePrefs();
   const { busy, run } = useAction();
   const make = (prompt: string) => run("new", async () => {
     if (!pick) throw new Error("Pick an AI first.");
-    const r = await api<{ project: Project; conversation: string }>("/ide/new", { body: { prompt, ...pick, backup: backupFor(pick, models, providers) || null, prove } });
+    const r = await api<{ project: Project; conversation: string }>("/ide/new", { body: { prompt, ...pick, backup: backupFor(pick, models, providers, prefs.backup) || null, prove } });
     started(r.project.id, r.conversation);
   });
   const open = () => run("open", async () => {

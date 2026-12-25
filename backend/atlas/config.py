@@ -57,6 +57,12 @@ DEFAULT_SETTINGS = {
     "extensions.disabled_plugins": [],
     "extensions.disabled_skills": [],
     "general.launch_view": "last", # last | chat | work
+    # Atlas IDE
+    "ide.font_size": 13, "ide.tab_size": 4, "ide.word_wrap": False, "ide.autosave": False, "ide.terminal_font_size": 13,
+    "ide.prove": True,             # run the app and film it before calling a change done
+    "ide.backup": "auto",          # who takes over when an AI drops out: auto | off | {"provider_id", "model"}
+    "ide.commands": "auto",        # auto | ask | list: commands an AI runs in an open project
+    "ide.shortcuts": {},           # action -> keys, only the ones changed from the defaults
     "chat.font_size": "default",   # small | default | large
     "chat.group_history": True,    # group the sidebar chat list by day
     "chat.history_limit": 50,      # chats listed in the sidebar (0 = all)

@@ -1,7 +1,7 @@
 // CodeMirror setup: monochrome highlighting, review of AI changes, and buffers that outlive their tab.
 import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, defaultHighlightStyle, foldKeymap, HighlightStyle, indentOnInput, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, defaultHighlightStyle, foldKeymap, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { setDiagnostics } from "@codemirror/lint";
 import { getChunks, getOriginalDoc, unifiedMergeView } from "@codemirror/merge";
@@ -10,6 +10,7 @@ import { Compartment, EditorState, Extension, Transaction } from "@codemirror/st
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { Problem } from "./model";
+import { indentOf, Prefs } from "./prefs";
 
 const mono = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.definitionKeyword, t.controlKeyword, t.processingInstruction], color: "#8e8e94" },
@@ -39,19 +40,24 @@ export const compare = (original: string, controls: boolean): Extension =>
   unifiedMergeView({ original, mergeControls: controls ? button : false, highlightChanges: false, gutter: false, syntaxHighlightDeletions: true });
 
 export interface Buffer { path: string; state: EditorState; saved: string; version: string; eol: string; base: string | null; created: boolean; scroll: number; stale?: boolean }
-export interface Hooks { change: (b: Buffer) => void; save: () => void; cursor: (line: number, col: number) => void; kept: (b: Buffer, base: string, done: boolean) => void; put: (b: Buffer) => void }
+export interface Hooks { change: (b: Buffer) => void; cursor: (line: number, col: number) => void; kept: (b: Buffer, base: string, done: boolean) => void; put: (b: Buffer) => void }
 
-export const lang = new Compartment(), review = new Compartment(), wrap = new Compartment();
+export const lang = new Compartment(), review = new Compartment(), typing = new Compartment();
+/** Tab size and word wrap. A file that already shows how it is indented keeps its own way. */
+export const typingFor = (p: Prefs, doc: string): Extension => {
+  const own = indentOf(doc);
+  return [EditorState.tabSize.of(own && own !== "\t" ? own.length : p.tabSize), indentUnit.of(own || " ".repeat(p.tabSize)), p.wrap ? EditorView.lineWrapping : []];
+};
 const isReview = Transaction.userEvent;
 
-export function makeState(doc: string, base: string | null, hooks: () => { b: Buffer; h: Hooks } | null, readOnly = false): EditorState {
+export function makeState(doc: string, base: string | null, prefs: Prefs, hooks: () => { b: Buffer; h: Hooks } | null, readOnly = false): EditorState {
   return EditorState.create({
     doc,
     extensions: [
       lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentOnInput(),
       bracketMatching(), closeBrackets(), autocompletion(), rectangularSelection(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }),
-      EditorState.readOnly.of(readOnly), look, lang.of([]), review.of(base === null ? [] : compare(base, true)), wrap.of([]),
-      keymap.of([{ key: "Mod-s", run: () => { hooks()?.h.save(); return true; } }, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+      EditorState.readOnly.of(readOnly), look, lang.of([]), review.of(base === null ? [] : compare(base, true)), typing.of(typingFor(prefs, doc)),
+      keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
       EditorView.updateListener.of((u) => {
         const now = hooks();
         if (!now) return;

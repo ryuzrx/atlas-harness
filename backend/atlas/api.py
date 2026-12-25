@@ -22,7 +22,7 @@ from . import importers
 from .chat import ChatError, ChatService
 from . import extensions, skillhub, team_advisor
 from .computer_use import ComputerUseBroker, ComputerUseError
-from .config import DEFAULT_SETTINGS
+from .config import DEFAULT_SETTINGS, data_dir
 from .db import DB, new_id, now
 from .events import EventBus
 from .ide import routes as ide_routes
@@ -122,7 +122,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
     # ------------------------------------------------------------ meta / settings
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__, "schema": S.db.schema_version}
+        return {"ok": True, "version": __version__, "schema": S.db.schema_version, "data_dir": str(data_dir())}
 
     @app.get("/api/extensions")
     async def get_extensions():
@@ -251,13 +251,19 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
 
     @app.put("/api/settings")
     async def put_settings(body: Dict[str, Any] = Body(...)):
-        for k, v in body.items():
+        for k in body:
             if k not in DEFAULT_SETTINGS:
                 raise HTTPException(400, f"Unknown setting {k}")
+        old_url = S.db.setting("models.ollama_url")
+        for k, v in body.items():
             S.db.set_setting(k, v)
         if "integrations.mcp_servers" in body:
             S.mcp.configure(body["integrations.mcp_servers"] or [])
-        if "execution.max_concurrent_inference" in body:
+        if body.get("models.ollama_url"):   # the address lives on the Ollama connection itself
+            S.db.x("UPDATE providers SET base_url=?, updated_at=? WHERE kind='ollama' AND base_url=?",
+                   (str(body["models.ollama_url"]).strip(), now(), old_url))
+            S.bus.changed("provider")
+        if any(k in body for k in ("execution.max_concurrent_inference", "models.keep_alive", "models.ollama_url")):
             S.router.reload()
         S.db.audit("user", "settings", {"keys": list(body)})
         S.bus.changed("settings")

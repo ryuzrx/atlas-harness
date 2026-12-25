@@ -5,6 +5,7 @@ import { Markdown, PathBase } from "../components/Markdown";
 import { useAction } from "../components/ui";
 import { aiName, backupFor, Move, Pick, POINTED, Timeline } from "./model";
 import { AiPicker, Composer, Drop, Ib, MoveIcon } from "./parts";
+import { usePrefs } from "./prefs";
 
 interface Msg { id: string; role: "user" | "assistant"; content: string; status: string; task_id?: string; data: Record<string, any> }
 interface Conv { id: string; title: string; config: Record<string, any>; updated_at: number; messages?: Msg[] }
@@ -54,7 +55,7 @@ export function ChatPane({ pid, timeline, pick, setPick, models, providers, conv
   const { data: all = [] } = useApi<Conv[]>("/conversations", ["conversation"]);
   const { data: full, error } = useApi<Conv>(conv ? `/conversations/${conv}` : null, ["conversation", "chat"]);
   const { data: approvals = [] } = useApi<Approval[]>("/approvals", ["approval", "task"]);
-  const { run } = useAction();
+  const { run } = useAction(), prefs = usePrefs();
   const [past, setPast] = useState<DOMRect | null>(null);
   const scroller = useRef<HTMLDivElement>(null), stick = useRef(true);
   const mine = all.filter((c) => c.config?.ide && c.config.project_id === pid);
@@ -66,7 +67,7 @@ export function ChatPane({ pid, timeline, pick, setPick, models, providers, conv
   useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [full, timeline, now, approvals]);
   const send = (text: string) => run("send", async () => {
     if (!pick) throw new Error("Pick an AI first.");
-    const config = { mode: "model", ...pick, project_id: pid, ide: true, prove, backup: backupFor(pick, models, providers) || null };
+    const config = { mode: "model", ...pick, project_id: pid, ide: true, prove, backup: backupFor(pick, models, providers, prefs.backup) || null };
     let id = conv;
     if (!id) { id = (await api<Conv>("/conversations", { body: { config } })).id; setConv(id); }
     setDraft(""); stick.current = true;

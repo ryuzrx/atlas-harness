@@ -189,7 +189,7 @@ class IDE:
             if (root / "node_modules").is_dir():
                 (folder / "node_modules").symlink_to((root / "node_modules").resolve())
             task = self.orch.create_task({"title": prompt[:60], "description": prompt, "agent_id": agent["id"], "project_id": pid, "kind": "code",
-                                          "config": {"race": {"id": row["id"], "side": side}, "user_request": prompt, "auto_approve": True,
+                                          "config": {"race": {"id": row["id"], "side": side}, "user_request": prompt, "auto_approve": self.db.setting("ide.commands") == "auto",
                                                      "tool_limit": ["read", "write", "shell"]}})
             sides[side] = {"task_id": task["id"], "name": self.speaker(agent), "model": agent["model"], "agent_id": agent["id"], "status": "running"}
         names = [s["name"] for s in sides.values()]

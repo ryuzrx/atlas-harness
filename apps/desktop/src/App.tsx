@@ -59,6 +59,7 @@ export function App() {
   useEffect(() => {
     const sc = settings?.shortcuts || {};
     const h = (e: KeyboardEvent) => {
+      if (route.name === "ide") return;   // the IDE has its own keys
       const typing = /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName || "");
       if (matches(e, sc.palette)) { e.preventDefault(); store.setPaletteOpen(!store.paletteOpen); return; }
       if (matches(e, sc.new_task)) { e.preventDefault(); go({ name: "chat" }); return; }
@@ -109,7 +110,7 @@ export function App() {
         <ModelDownloads />
       <ComputerUseBridge />
       </main>
-      {store.settingsOpen && <Suspense fallback={null}><Settings /></Suspense>}
+      {store.settingsOpen && route.name !== "ide" && <Suspense fallback={null}><Settings /></Suspense>}
       <NewTaskModal />
       <CommandPalette />
       {settings && (!settings["onboarding.completed"] || settings["legal.acknowledged"] !== LEGAL_VERSION) && (isIdeApp() ? <Suspense fallback={null}><Start /></Suspense> : <Welcome />)}

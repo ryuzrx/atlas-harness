@@ -23,13 +23,15 @@ from typing import Any, Dict, List, Optional
 
 from . import extensions
 from .agent import strip_tool_markup
-from .config import data_dir
+from .config import DEFAULT_SETTINGS, data_dir
 from .db import DB, new_id, now
 from .events import EventBus
 from .orchestrator import TERMINAL, Orchestrator
 from .providers import ModelRouter, ProviderError
+from .security import load_secret
 
 AGENT_TOOL_GROUPS = ("read", "write", "shell", "git", "memory", "mcp", "web")
+FOLLOWS = {"temperature": "agents.default_temperature", "context_budget": "agents.default_context_budget"}
 HISTORY_MESSAGES = 24
 CHAT_PARALLEL = 4  # chats sharing one model can run side by side
 MAX_ATTACHMENT_CHARS = 200_000
@@ -250,6 +252,8 @@ class ChatService:
         # force ordinary conversation through an agent plan/tool/finish loop. File and fresh
         # information requests still take the full tool path, with all existing permissions.
         ide = bool(cfg.get("ide") and cfg.get("project_id"))
+        if ide and "web" not in tools and load_secret("integration:tavily"):   # connected in Settings: no per-chat switch in the IDE
+            tools.append("web")
         if mode == "model" and not ide and not _needs_workspace_tools(content, attachments):
             if cfg.get("project_id"):
                 tools = [tool for tool in tools if tool == "web"]
@@ -343,7 +347,7 @@ class ChatService:
                 usable = backup.get("model") and backup.get("provider_id") in self.router.providers
                 live = {"ide": True, "prove": cfg.get("prove") is not False,
                         "backup_agent_id": self._assistant_agent(backup)["id"] if usable else None}
-            task_prompt = self._context_prompt(cid, prompt, user["id"])
+            task_prompt = self._context_prompt(cid, prompt, user["id"]) + (self._skill(content or "") if ide else "")
             if cfg.get("system"):
                 task_prompt = f"Additional instructions from the user:\n{cfg['system'].strip()}\n\n{task_prompt}"
             task = self.orch.create_task({
@@ -355,7 +359,8 @@ class ChatService:
                                                "reasoning_effort": cfg.get("reasoning_effort"),
                                                "computer_consent_for": cfg.get("computer_consent_for"),
                                                "web_search": web_search, **live,
-                                               "auto_approve": cfg.get("auto_approve") is not False}})
+                                               "auto_approve": self.db.setting("ide.commands") == "auto" if ide
+                                                               else cfg.get("auto_approve") is not False}})
             label = {"mode": "agent", "agent_id": agent["id"], "agent_name": agent["name"]}
         else:
             task = None
@@ -394,13 +399,7 @@ class ChatService:
             system += "\n\n" + self._project_context(cfg["project_id"])
         rows = self.db.q("SELECT * FROM chat_messages WHERE conversation_id=? AND id!=? ORDER BY created_at, rowid",
                          (cid, exclude_id))[-HISTORY_MESSAGES:]
-        # "/skill-name ..." in the newest user message applies that installed skill for this turn
-        newest = next((m["content"] for m in reversed(rows) if m["role"] == "user"), "") or ""
-        inv = re.match(r"^/([A-Za-z0-9._-]+)", newest.strip())
-        if inv:
-            body = extensions.read_skill(self.db.settings(), inv.group(1))
-            if body:
-                system += f"\n\nThe user invoked the skill '{inv.group(1)}'. Follow these instructions:\n{body}"
+        system += self._skill(next((m["content"] for m in reversed(rows) if m["role"] == "user"), "") or "")
         msgs: List[Dict[str, Any]] = [{"role": "system", "content": system}]
         last_user = next((m["id"] for m in reversed(rows) if m["role"] == "user"), None)
         for m in rows:
@@ -492,6 +491,11 @@ class ChatService:
                         data.setdefault("finished_at", now())
                         self.db.update("chat_messages", mid, {"status": status, "content": text, "data": data})
                         self.db.update("conversations", cid, {"updated_at": now()})
+                        if (task.get("config") or {}).get("ide") and status != "stopped":
+                            proof = ((task.get("artifacts") or {}).get("proof") or {}).get("status")
+                            said = {"works": "Done, and it works", "opens": "Done, and it opens", "broke": "Done, but it broke"}
+                            self.bus.broadcast({"kind": "notify", "title": said.get(proof, "Done") if ok else "The AI couldn't finish",
+                                                "body": str((task.get("config") or {}).get("user_request") or task["title"])[:120]})
                         break
             finally:
                 self.watchers.pop(mid, None)
@@ -504,12 +508,20 @@ class ChatService:
         pid, model = cfg.get("provider_id"), cfg.get("model")
         if not pid or not model:
             raise ChatError("Choose a model in the Model menu.")
+        follows = {k: self.db.setting(s) for k, s in FOLLOWS.items()}
         for a in self.db.q("SELECT * FROM agents WHERE provider_id=? AND model=?", (pid, model)):
             cfg_a = a.get("config") or {}
             if cfg_a.get("chat_assistant"):
                 # older installs created the assistant one-run-at-a-time, which queued every other chat
                 if int(cfg_a.get("max_parallel") or 1) < CHAT_PARALLEL:
-                    a = self.db.update("agents", a["id"], {"config": {**cfg_a, "max_parallel": CHAT_PARALLEL}}) or a
+                    cfg_a = {**cfg_a, "max_parallel": CHAT_PARALLEL}
+                    a = self.db.update("agents", a["id"], {"config": cfg_a}) or a
+                # Style and working memory follow Settings, unless this agent was given its own on the Agents page.
+                own = {"temperature": (a.get("params") or {}).get("temperature"), "context_budget": cfg_a.get("context_budget")}
+                if own == cfg_a.get("defaults", {k: DEFAULT_SETTINGS[s] for k, s in FOLLOWS.items()}) and own != follows:
+                    a = self.db.update("agents", a["id"], {
+                        "params": {**(a.get("params") or {}), "temperature": follows["temperature"]},
+                        "config": {**cfg_a, "context_budget": follows["context_budget"], "defaults": follows}}) or a
                 return a
         t = now()
         a = self.db.insert("agents", {
@@ -517,12 +529,18 @@ class ChatService:
             "instructions": "Help the user with their request using the tools you are given. Be concise; "
                             "report what you changed and how you verified it.",
             "provider_id": pid, "model": model, "tools": list(AGENT_TOOL_GROUPS),
-            "params": {"temperature": self.db.setting("agents.default_temperature")},
-            "config": {"chat_assistant": True, "context_budget": self.db.setting("agents.default_context_budget"),
+            "params": {"temperature": follows["temperature"]},
+            "config": {"chat_assistant": True, "context_budget": follows["context_budget"], "defaults": follows,
                        "max_parallel": CHAT_PARALLEL},
             "created_at": t, "updated_at": t})
         self.bus.changed("agent", a["id"])
         return a
+
+    def _skill(self, message: str) -> str:
+        """"/skill-name ..." at the start of a message applies that installed skill for this turn."""
+        inv = re.match(r"^/([A-Za-z0-9._-]+)", message.strip())
+        body = extensions.read_skill(self.db.settings(), inv.group(1)) if inv else None
+        return f"\n\nThe user invoked the skill '{inv.group(1)}'. Follow these instructions:\n{body}" if inv and body else ""
 
     def _context_prompt(self, cid: str, prompt: str, user_id: str) -> str:
         rows = [m for m in self.db.q("SELECT * FROM chat_messages WHERE conversation_id=? AND id!=? ORDER BY created_at, rowid",

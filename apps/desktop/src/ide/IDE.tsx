@@ -7,14 +7,16 @@ import type { EditorView } from "@codemirror/view";
 import { api, hasTrafficLights, isIdeApp, nativeCall, Model, Project, Provider, useApi, useConnected } from "../api";
 import { AtlasMark } from "../components/Logo";
 import { cx, useAction, useToast } from "../components/ui";
-import { useStore } from "../store";
+import { matches, useStore } from "../store";
 import { AgentPage } from "./Agent";
 import { ChatPane } from "./ChatPane";
 import { Code, Compare } from "./Code";
-import { Buffer, compare, Hooks, makeState, review, smallest } from "./editor";
+import { Buffer, compare, Hooks, makeState, review, smallest, typing, typingFor } from "./editor";
 import { FilesSide, GitInfo, GitSide, SearchSide } from "./Files";
 import { aiName, backupFor, base, CODERS, FileData, ide, Move, Pick, POINTED, Problem, Proof, Race, RunState, savedPick, savePick, Tab, Timeline, usable, View } from "./model";
 import { Drop, Empty, Grip, Ib } from "./parts";
+import { usePrefs } from "./prefs";
+import { IdeSettings } from "./Settings";
 import { Picked, PickedPanel, PointView, RunSetup } from "./Point";
 import { ProofSide, ProofView } from "./Proof";
 import { RaceSideBar, RaceView } from "./Race";
@@ -53,7 +55,7 @@ export function IDE() {
 }
 
 function Workbench({ project, projects, first, open, leave }: { project?: Project; projects: Project[]; first?: string; open: (id: string, conv?: string) => void; leave: () => void }) {
-  const pid = project?.id || "", { settingsOpen, setSettingsOpen, go } = useStore();
+  const pid = project?.id || "", { settingsOpen, setSettingsOpen, saveSettings, go } = useStore(), prefs = usePrefs();
   const toast = useToast(), { run } = useAction(), connected = useConnected();
   const on = (path: string) => (project ? `/ide/${pid}${path}` : null);
   const { data: models = [] } = useApi<Model[]>("/models", ["provider", "model"]);
@@ -69,7 +71,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
   const [side, setSide] = useSaved("side", true), [right, setRight] = useSaved("right", true), [bottom, setBottom] = useSaved("bottom", true);
   const [sideW, setSideW] = useSaved("side_w", 232), [rightW, setRightW] = useSaved("right_w", 340), [bottomH, setBottomH] = useSaved("bottom_h", 176);
   const [panel, setPanel] = useSaved<Panel>("panel", "time");
-  const [prove, setProve] = useSaved("prove", true);
+  const prove = prefs.prove, setProve = (v: boolean) => void saveSettings({ "ide.prove": v }).catch((e) => toast(e.message, "bad"));
   const [termUp, setTermUp] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]), [active, setActive] = useState<string | null>(null);
   const [moment, setMoment] = useState<number | null>(null);
@@ -119,9 +121,16 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
     bump();
   };
   const live = useRef<any>(null);
-  live.current = { save, bump, setReview };
+  const timers = useRef(new Map<string, number>());
+  const later = (b: Buffer) => {   // autosave: a second after you stop typing
+    clearTimeout(timers.current.get(b.path));
+    if (prefs.autosave) timers.current.set(b.path, window.setTimeout(() => { if (buffers.current.get(b.path) === b && dirty(b) && !b.stale) void live.current.save(b.path); }, 1000));
+  };
+  live.current = { save, bump, setReview, later };
+  useEffect(() => { for (const b of buffers.current.values()) { apply(b, { effects: typing.reconfigure(typingFor(prefs, text(b))) }); later(b); } }, [prefs.tabSize, prefs.wrap, prefs.autosave]);
+  useEffect(() => { for (const v of views.current.values()) v.requestMeasure(); }, [prefs.fontSize]);
   const hooks: Hooks = useMemo(() => ({
-    change: () => live.current.bump(), save: () => { const p = activeFile.current; if (p) void live.current.save(p); }, cursor: (l, c) => setCursor([l, c]),
+    change: (b) => { live.current.bump(); live.current.later(b); }, cursor: (l, c) => setCursor([l, c]),
     kept: (b, kept, done) => { b.base = done ? null : kept; void ide(pid, "/review", { path: b.path, action: "keep", ...(done ? {} : { base: b.eol === "\n" ? kept : kept.replace(/\n/g, b.eol) }) }).catch((e) => toast(e.message, "bad"));
       if (done) setTimeout(() => apply(b, { effects: review.reconfigure([]) })); },
     put: (b) => setTimeout(() => void live.current.save(b.path)),
@@ -134,7 +143,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
     if (d.content === undefined) { toast(d.unreadable || "That file can't be opened.", "bad"); return false; }
     const body = d.content.replace(/\r\n/g, "\n");
     const b: Buffer = { path, saved: body, version: d.version!, eol: d.eol || "\n", base: d.review ? d.review.text.replace(/\r\n/g, "\n") : null, created: !!d.review?.created, scroll: 0, state: null as any };
-    b.state = makeState(body, b.base, () => (buffers.current.get(b.path) === b ? { b, h: hooks } : null));
+    b.state = makeState(body, b.base, prefs, () => (buffers.current.get(b.path) === b ? { b, h: hooks } : null));
     buffers.current.set(path, b);
     return true;
   };
@@ -206,7 +215,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
   const say = (content: string) => run("say", async () => {   // send straight to the chat from Point or Proof
     if (!pick) throw new Error("Pick an AI first.");
     
-    const config = { mode: "model", ...pick, project_id: pid, ide: true, prove, backup: backupFor(pick, models, providers) || null };
+    const config = { mode: "model", ...pick, project_id: pid, ide: true, prove, backup: backupFor(pick, models, providers, prefs.backup) || null };
     let id = conv;
     if (!id) { id = (await api<{ id: string }>("/conversations", { body: { config } })).id; setConv(id); }
     setRight(true); setPicked(null);
@@ -224,16 +233,16 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
   const agentPage = view === "agent" || !project;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (settingsOpen || !project) return;
-      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-      const eat = () => { e.preventDefault(); e.stopPropagation(); };
-      if (mod && !e.shiftKey && k === "p") { eat(); setQuick(true); }
-      else if (mod && e.shiftKey && k === "f") { eat(); setView("search"); setSide(true); }
-      else if (mod && !e.shiftKey && k === "b") { eat(); setSide(!side); }
-      else if (mod && k === "j" || e.ctrlKey && e.key === "`") { eat(); if (bottom && panel === "terminal") setBottom(false); else setTermOn("terminal"); }
-      else if (mod && !e.shiftKey && k === "s" && activeFile.current) { eat(); void save(activeFile.current); }
-      else if (k === "w" && (e.metaKey || (e.ctrlKey && !isTerminal(e)))) { eat(); if (tab) close(tab); }
-      else if (mod && (k === "n" || k === "k" || k === "1")) e.stopPropagation();   // Atlas shortcuts for other screens
+      const k = prefs.keys, eat = () => { e.preventDefault(); e.stopPropagation(); };
+      if (matches(e, k.settings)) { eat(); setSettingsOpen(!settingsOpen); return; }
+      if (settingsOpen || !project || (isTerminal(e) && e.ctrlKey && !e.metaKey && e.key !== "`" && !matches(e, k.terminal))) return;   // the terminal keeps its own Ctrl keys
+      if (matches(e, k.open)) { eat(); setQuick(true); }
+      else if (matches(e, k.search)) { eat(); setView("search"); setSide(true); }
+      else if (matches(e, k.side)) { eat(); setSide(!side); }
+      else if (matches(e, k.chat)) { eat(); setRight(!right); }
+      else if (matches(e, k.terminal) || (e.ctrlKey && e.key === "`")) { eat(); if (bottom && panel === "terminal") setBottom(false); else setTermOn("terminal"); }
+      else if (matches(e, k.save)) { eat(); if (activeFile.current) void save(activeFile.current); }
+      else if (matches(e, k.close)) { eat(); if (tab) close(tab); }
     };
     window.addEventListener("keydown", h, true);
     return () => window.removeEventListener("keydown", h, true);
@@ -250,7 +259,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
   const ruler = timeline?.moves || [];
   const buf = tab?.kind === "file" ? buffers.current.get(tab.path) : undefined;
 
-  return <div className="ide" role="application" aria-label="Atlas IDE">
+  return <div className="ide" role="application" aria-label="Atlas IDE" style={{ "--code": `${prefs.fontSize}px` } as React.CSSProperties}>
     <div className={cx("ide-title drag", hasTrafficLights() && "native")}>
       <div className="row" style={{ gap: 12 }}><button className="ib no-drag" title="Back to Atlas" aria-label="Back to Atlas" style={{ color: "#fff" }} onClick={leave}><AtlasMark size={17} /></button>
         {project && <button className="pick no-drag" aria-haspopup="menu" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())}><b className="cut">{project.name}</b><ChevronDown size={13} /></button>}</div>
@@ -262,8 +271,8 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
       <button className="item" style={{ borderTop: "1px solid var(--border)" }} onClick={() => { setPicker(null); setView("agent"); }}>New project</button></Drop>}
 
     <div className="ide-body">
-      <nav className="ide-bar" aria-label="Views">{BAR.map((b) => <button key={b.id} title={b.label} aria-label={b.label} aria-current={(agentPage ? "agent" : view) === b.id ? "page" : undefined} disabled={!project && b.id !== "agent"} style={!project && b.id !== "agent" ? { opacity: 0.35 } : undefined} onClick={() => choose(b.id)}>
-        <b.icon size={21} strokeWidth={1.5} />{b.id === "git" && !!git?.dirty?.length && <span className="count">{git.dirty.length > 99 ? "99" : git.dirty.length}</span>}</button>)}<span className="grow" /><button title="Settings" aria-label="Settings" onClick={() => setSettingsOpen(true)}><Settings size={21} strokeWidth={1.5} /></button></nav>
+      <nav className="ide-bar" aria-label="Views">{BAR.map((b) => <button key={b.id} title={b.label} aria-label={b.label} aria-current={!settingsOpen && (agentPage ? "agent" : view) === b.id ? "page" : undefined} disabled={!project && b.id !== "agent"} style={!project && b.id !== "agent" ? { opacity: 0.35 } : undefined} onClick={() => { if (settingsOpen) { setSettingsOpen(false); if (b.id === view) return; } choose(b.id); }}>
+        <b.icon size={21} strokeWidth={1.5} />{b.id === "git" && !!git?.dirty?.length && <span className="count">{git.dirty.length > 99 ? "99" : git.dirty.length}</span>}</button>)}<span className="grow" /><button title="Settings" aria-label="Settings" aria-current={settingsOpen ? "page" : undefined} onClick={() => setSettingsOpen(!settingsOpen)}><Settings size={21} strokeWidth={1.5} /></button></nav>
       {agentPage ? <AgentPage projects={projects} models={models} providers={providers} pick={pick} setPick={setPick} prove={prove} setProve={setProve} opened={(id) => { if (id === pid) setView("files"); else open(id); }} started={(id, c) => open(id, c)} /> : <>
         {side && <><aside className="ide-side" style={{ width: sideW }} aria-label={BAR.find((b) => b.id === view)?.label}>
           {(view === "files" || view === "point") && <FilesSide pid={pid} name={project.name} files={files} current={tab && "path" in tab ? tab.path : undefined} changed={changed} open={(p) => void openFile(p)}
@@ -307,7 +316,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
               <Ib label={bottomH > 300 ? "Smaller" : "Bigger"} onClick={() => setBottomH(bottomH > 300 ? 176 : Math.round(innerHeight * 0.55))}><ChevronUp size={15} style={bottomH > 300 ? { transform: "rotate(180deg)" } : undefined} /></Ib><Ib label="Hide panel" onClick={() => setBottom(false)}><X size={15} /></Ib></nav>
             {panel === "problems" && <div className="ide-scroll">{bad.map((p, i) => <button key={i} className="item" onClick={() => void openFile(p.path, p.line)}><CircleX size={14} /><span className="cut" style={{ color: "#fff" }}>{p.message}</span><span className="dim cut">{p.path}:{p.line}</span></button>)}{!bad.length && <div className="mute" style={{ padding: "4px 16px" }}>No problems in the files you have open.</div>}</div>}
             {panel === "time" && <Ruler moves={ruler} on={moment} pick={openMove} />}
-            {termUp && <Term pid={pid} shown={panel === "terminal"} />}
+            {termUp && <Term pid={pid} shown={panel === "terminal"} fontSize={prefs.termSize} />}
           </section></>}
         </main>
         {right && <><Grip dir="v" size={rightW} set={setRightW} sign={-1} min={280} max={620} /><aside className="ide-right" style={{ width: rightW }} aria-label="Chat">
@@ -316,6 +325,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
         </aside></>}
       </>}
       {quick && project && <Quick files={files} close={() => setQuick(false)} open={(p) => void openFile(p)} />}
+      {settingsOpen && <IdeSettings pick={pick} setPick={setPick} models={models} providers={providers} close={() => setSettingsOpen(false)} />}
     </div>
 
     <footer className="ide-status">
@@ -326,7 +336,7 @@ function Workbench({ project, projects, first, open, leave }: { project?: Projec
         {running?.status === "running" && <button className="on" onClick={() => choose("point")}><AppWindow size={13} />Running</button>}
         {lastProof && lastProof.status !== "error" && <button className="on" onClick={() => openProof(lastProof.id)}><BadgeCheck size={13} />{lastProof.status === "works" ? "Proved" : lastProof.status === "opens" ? "Opens" : "Broke"}</button>}</>}
       {!connected && <span className="on">Reconnecting</span>}
-      {(agentPage || !project) && <><span className="grow" />{!usable(models, providers).some((m) => CODERS.includes(providers.find((p) => p.id === m.provider_id)?.kind || "")) && models.length > 0 && <button onClick={() => go({ name: "models" })}>Connect Claude Code or Codex for the best results</button>}</>}
+      {(agentPage || !project) && <><span className="grow" />{!usable(models, providers).some((m) => CODERS.includes(providers.find((p) => p.id === m.provider_id)?.kind || "")) && models.length > 0 && <button onClick={() => { localStorage.setItem("atlas_ide_settings", "Connected AIs"); setSettingsOpen(true); }}>Connect Claude Code or Codex for the best results</button>}</>}
     </footer>
   </div>;
 }

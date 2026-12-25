@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowUp, BadgeCheck, Check, ChevronDown, Eye, FilePlus2, FlaskConical, GitCompare, Hammer, Pencil, Search, Square, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
 import { Model, Provider } from "../api";
 import { cx } from "../components/ui";
+import { usePrefs } from "./prefs";
 import { aiName, Move, Pick, savePick, usable } from "./model";
 
 const ICONS: Record<string, React.ElementType> = {
@@ -48,7 +49,7 @@ export function AiPicker({ value, onChange, models, providers, remember = true, 
     <button type="button" className="pick" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => setAt(at ? null : e.currentTarget.getBoundingClientRect())}>
       <span className="cut">{aiName(value, providers, models)}</span><ChevronDown size={13} /></button>
     {at && <Drop at={at} up={up} onClose={() => setAt(null)} label="Pick an AI">
-      {!list.length && <div style={{ padding: "8px 12px" }} className="mute">No AI is connected yet. Add one in Atlas under Models.</div>}
+      {!list.length && <div style={{ padding: "8px 12px" }} className="mute">No AI is connected yet. Add one in Settings.</div>}
       {groups.map((g) => <React.Fragment key={g}>
         <div className="lab">{providers.find((p) => p.id === g)?.name}</div>
         {list.filter((m) => m.provider_id === g).map((m) => {
@@ -65,10 +66,11 @@ export function Composer({ placeholder, onSend, onStop, busy, children, autoFocu
   placeholder: string; onSend: (text: string) => void | Promise<unknown>; onStop?: () => void; busy?: boolean; children?: React.ReactNode; autoFocus?: boolean; disabled?: boolean;
   draft: string; onDraft: (t: string) => void; label: string;
 }) {
+  const { sendWith, spellcheck } = usePrefs();
   const send = () => { const t = draft.trim(); if (t && !disabled) void onSend(t); };
   return <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-    <textarea aria-label={label} autoFocus={autoFocus} value={draft} placeholder={placeholder} onChange={(e) => onDraft(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+    <textarea aria-label={label} spellCheck={spellcheck} autoFocus={autoFocus} value={draft} placeholder={placeholder} onChange={(e) => onDraft(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (sendWith === "enter" || e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />
     <footer>{children}<span className="grow" />
       {busy && !draft.trim() ? <button type="button" className="send" aria-label="Stop" title="Stop" onClick={onStop}><Square size={11} fill="currentColor" /></button>
         : <button className="send" aria-label="Send" title="Send" disabled={!draft.trim() || disabled}><ArrowUp size={15} strokeWidth={2} /></button>}

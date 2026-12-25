@@ -803,6 +803,9 @@ depends on the work it checks; no cycles."""
         # saved by the time machine first. Races get their own private copy of the project instead.
         race = task_config.get("race") if self.ide else None
         live = bool(self.ide and task_config.get("ide") and task.get("project_id")) and not race
+        if live or race:   # nobody is there to answer in a race, so "ask" means "only my list" in its private copy
+            how = settings["ide.commands"]
+            settings = {**settings, "permissions.command_policy": "auto" if how == "auto" else "allowlist" if how == "list" or race else "ask"}
         if race:
             workspace = self.ide.race_folder(str(race.get("id")), str(race.get("side")))
             if not workspace.is_dir():
@@ -1047,11 +1050,14 @@ depends on the work it checks; no cycles."""
                        "reasoning_effort": (task.get("config") or {}).get("reasoning_effort"),
                        # Apply the automatic-team usage budget to agentic CLI runtimes too.
                        "max_steps": (agent.get("config") or {}).get("max_steps")}
-        has_worktree = bool((self.db.get("tasks", task["id"]) or {}).get("worktree"))
-        if permissions["write"] and not has_worktree and policy != "auto" and not auto_approve:
+        row = self.db.get("tasks", task["id"]) or {}
+        # The IDE edits the open project by design and can undo every step, so only "Ask me first" asks there.
+        in_ide = bool((row.get("config") or {}).get("ide") or (row.get("config") or {}).get("race"))
+        if permissions["write"] and not row.get("worktree") and policy != "auto" and not auto_approve and not (in_ide and policy == "allowlist"):
             ok = await self._approval(task, agent, "cli_agent_in_place",
                                       {"runtime": prov.kind, "workspace": str(workspace),
-                                       "reason": "No isolated worktree is available; the CLI agent would edit files in place."})
+                                       "reason": f"{self.ide.speaker(agent)} wants to change files in this project and run commands on your list."
+                                                 if in_ide else "No isolated worktree is available; the CLI agent would edit files in place."})
             if not ok:
                 return {"status": "failed", "summary": "User declined in-place CLI agent execution."}
         await emit("agent_started", {"model": agent["model"], "provider": prov.name, "provider_kind": prov.kind,
