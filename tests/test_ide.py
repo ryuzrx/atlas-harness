@@ -235,7 +235,7 @@ def use_script(client, script, pid="scr"):
     client.S.db.insert("providers", {"id": pid, "kind": "scripted", "name": pid, "created_at": now(), "updated_at": now()})
     client.S.router.providers[pid] = cls({"id": pid, "kind": "scripted", "name": pid, "base_url": None, "config": {}})
     import asyncio
-    client.S.router.semaphores[pid] = asyncio.Semaphore(4)
+    client.S.router.semaphores[pid] = client.portal.call(asyncio.Semaphore, 4)  # on its loop: Python 3.9 ties it to one
 
 
 def until(fn, seconds=60):
