@@ -76,7 +76,10 @@ class ModelRouter:
             env_key = (row.get("config") or {}).get("api_key_env")
             if not secret and env_key:
                 secret = os.environ.get(env_key)
-            self.providers[row["id"]] = cls(row, secret)
+            prov = self.providers[row["id"]] = cls(row, secret)
+            if row["kind"] == "ollama":
+                keep = str(self.db.setting("models.keep_alive") or "10m")
+                prov.keep_alive = -1 if keep == "-1" else keep   # Ollama reads a bare number, not "-1", as "always"
         limit = int(self.db.setting("execution.max_concurrent_inference") or 2)
         for pid in self.providers:
             if pid not in self.semaphores or getattr(self.semaphores[pid], "_atlas_limit", None) != limit:

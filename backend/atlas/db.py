@@ -17,7 +17,7 @@ from .config import DEFAULT_SETTINGS, data_dir
 
 JSON_COLUMNS = {
     "config", "params", "tools", "deps", "acceptance", "artifacts", "evidence",
-    "data", "body", "payload", "state", "value",
+    "data", "body", "payload", "state", "value", "files",
 }
 
 MIGRATIONS: List[str] = [
@@ -94,6 +94,26 @@ MIGRATIONS: List[str] = [
         task_id TEXT, data TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL);
     CREATE INDEX chat_messages_conv ON chat_messages(conversation_id, created_at);
     ALTER TABLE tasks ADD COLUMN config TEXT NOT NULL DEFAULT '{}';
+    """,
+    # v3: the IDE - every change to a project's files, what still needs a look, recorded proofs, AI races
+    """
+    CREATE TABLE moves (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        task_id TEXT, source TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, label TEXT NOT NULL,
+        before_tree TEXT NOT NULL, after_tree TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]',
+        data TEXT NOT NULL DEFAULT '{}', undone INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);
+    CREATE INDEX moves_project ON moves(project_id, id);
+    CREATE INDEX moves_task ON moves(task_id);
+    CREATE TABLE reviews (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL,
+        base TEXT, mode TEXT, at REAL NOT NULL, PRIMARY KEY (project_id, path));
+    CREATE TABLE proofs (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, task_id TEXT,
+        title TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL);
+    CREATE INDEX proofs_project ON proofs(project_id, created_at);
+    CREATE TABLE races (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, prompt TEXT NOT NULL,
+        base_tree TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL);
     """,
 ]
 

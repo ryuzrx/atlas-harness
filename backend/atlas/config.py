@@ -57,6 +57,13 @@ DEFAULT_SETTINGS = {
     "extensions.disabled_plugins": [],
     "extensions.disabled_skills": [],
     "general.launch_view": "last", # last | chat | work
+    # Atlas IDE
+    "ide.font_size": 13, "ide.tab_size": 4, "ide.word_wrap": False, "ide.autosave": False, "ide.terminal_font_size": 13,
+    "ide.plugins": True,           # the full VS Code editor; off uses the small built-in one and much less memory
+    "ide.prove": True,             # run the app and film it before calling a change done
+    "ide.backup": "auto",          # who takes over when an AI drops out: auto | off | {"provider_id", "model"}
+    "ide.commands": "auto",        # auto | ask | list: commands an AI runs in an open project
+    "ide.shortcuts": {},           # action -> keys, only the ones changed from the defaults
     "chat.font_size": "default",   # small | default | large
     "chat.group_history": True,    # group the sidebar chat list by day
     "chat.history_limit": 50,      # chats listed in the sidebar (0 = all)
@@ -64,6 +71,7 @@ DEFAULT_SETTINGS = {
     "general.notify_when_focused": False,
     "models.default_tab": "last",  # last | endpoints | models
     "projects.confirm_remove": True,
+    "projects.home": "",           # where new projects are made; empty = ~/Atlas Projects
     "projects.sort": "name",       # name | added
     "projects.history_limit": 25,  # commits shown in a project's history
     "models.default_sort": "name", # name | size | context

@@ -54,3 +54,21 @@ jobs:
         with:
           node-version: 22
       - run: ATLAS_INSTALL_DIR="$RUNNER_TEMP/apps" ./scripts/build_macos_app.sh
+
+  ide:
+    name: Atlas IDE (Tauri)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ATLAS_INSTALL_DIR="$RUNNER_TEMP/apps" ./scripts/build_ide.sh
+      - run: cargo test
+        working-directory: apps/ide
+      - run: ./scripts/check_ide.sh "$RUNNER_TEMP/apps/Atlas IDE.app"
+      - name: Editor tests against the built app
+        run: |
+          /usr/bin/python3 -m pip install -q --user -r backend/requirements.txt pytest
+          ATLAS_EDITOR_DIR="$RUNNER_TEMP/apps/Atlas IDE.app/Contents/Resources/editor" /usr/bin/python3 -m pytest -v tests/test_editor.py

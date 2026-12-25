@@ -147,7 +147,7 @@ export function useApi<T = any>(path: string | null, entities: string[] = [], po
   return { data, error, loading, reload: load, setData };
 }
 
-// ---- native shell bridge (WKWebView); graceful fallback in a browser ---------
+// ---- native shell bridge (WKWebView, or Tauri for Atlas IDE); graceful fallback in a browser ---------
 const pending = new Map<string, (v: any) => void>();
 const computerPending = new Map<string, { resolve: (v: any) => void; timeout: number }>();
 (window as any).__atlasNative = (id: string, value: any) => {
@@ -155,8 +155,12 @@ const computerPending = new Map<string, { resolve: (v: any) => void; timeout: nu
   const computer = computerPending.get(id);
   if (computer) { window.clearTimeout(computer.timeout); computerPending.delete(id); computer.resolve(value); }
 };
-const bridge = () => (window as any).webkit?.messageHandlers?.atlas;
+const bridge = () => (window as any).webkit?.messageHandlers?.atlas || (window as any).__atlasShell;
 export const isNative = () => !!bridge();
+/** Running as the Atlas IDE app, not the main Atlas app. */
+export const isIdeApp = () => !!(window as any).__atlasShell;
+/** The window has its close, minimize and zoom buttons drawn over the page. */
+export const hasTrafficLights = () => isNative() && /Mac/.test(navigator.platform);
 
 export function nativeCall<T = any>(type: string, payload: any = {}): Promise<T | null> {
   const b = bridge();

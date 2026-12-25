@@ -17,6 +17,7 @@ class OllamaProvider(Provider):
         super().__init__(row, secret)
         self.base_url = self.base_url or "http://127.0.0.1:11434"
         self._show_cache: Dict[str, Dict[str, Any]] = {}
+        self.keep_alive: Any = "10m"   # Settings > "Keep local models ready", set by the router
 
     def _client(self, timeout: float = 10.0) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url=self.base_url, timeout=httpx.Timeout(timeout, read=None if timeout > 60 else timeout))
@@ -128,7 +129,7 @@ class OllamaProvider(Provider):
         if params.get("top_p") is not None:
             opts["top_p"] = params["top_p"]
         body: Dict[str, Any] = {"model": model, "messages": [_to_ollama(m) for m in messages], "stream": True,
-                                "options": opts, "keep_alive": params.get("keep_alive", "10m")}
+                                "options": opts, "keep_alive": params.get("keep_alive", self.keep_alive)}
         if tools:
             body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                 "parameters": t["parameters"]}} for t in tools]

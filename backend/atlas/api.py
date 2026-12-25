@@ -22,9 +22,12 @@ from . import importers
 from .chat import ChatError, ChatService
 from . import extensions, skillhub, team_advisor
 from .computer_use import ComputerUseBroker, ComputerUseError
-from .config import DEFAULT_SETTINGS
+from .config import DEFAULT_SETTINGS, data_dir
 from .db import DB, new_id, now
 from .events import EventBus
+from .ide import routes as ide_routes
+from .ide.editor import from_prefs as editor_prefs
+from .ide.service import IDE
 from .mcp import MCPManager
 from .orchestrator import InvalidTransition, Orchestrator
 from .providers import KIND_LABELS, KINDS, ModelRouter, ProviderError
@@ -56,6 +59,7 @@ class State:
     pull_tasks: Dict[str, asyncio.Task]
     active_pulls: Dict[str, Dict[str, Any]]
     computer: ComputerUseBroker
+    ide: IDE
 
 
 S = State()
@@ -71,12 +75,14 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         S.mcp = MCPManager()
         S.mcp.configure(S.db.setting("integrations.mcp_servers") or [])
         S.computer = ComputerUseBroker()
-        S.orch = Orchestrator(S.db, S.bus, S.router, S.mcp, S.computer)
+        S.ide = IDE(S.db, S.bus, S.router)
+        S.orch = Orchestrator(S.db, S.bus, S.router, S.mcp, S.computer, S.ide)
         S.orch.start()
         S.chat = ChatService(S.db, S.bus, S.router, S.orch)
         S.pull_tasks = {}
         S.active_pulls = {}
         S.chat.recover()
+        S.ide.recover()
         health_task = asyncio.ensure_future(S.router.health_all())
         try:
             yield
@@ -86,6 +92,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             for task in S.pull_tasks.values():
                 task.cancel()
             await asyncio.gather(*S.pull_tasks.values(), return_exceptions=True)
+            await S.ide.stop_all()
             await S.chat.stop_all()
             await S.orch.stop()
             await S.mcp.shutdown()
@@ -116,7 +123,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
     # ------------------------------------------------------------ meta / settings
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__, "schema": S.db.schema_version}
+        return {"ok": True, "version": __version__, "schema": S.db.schema_version, "data_dir": str(data_dir())}
 
     @app.get("/api/extensions")
     async def get_extensions():
@@ -245,14 +252,24 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
 
     @app.put("/api/settings")
     async def put_settings(body: Dict[str, Any] = Body(...)):
-        for k, v in body.items():
+        for k in body:
             if k not in DEFAULT_SETTINGS:
                 raise HTTPException(400, f"Unknown setting {k}")
+        old_url = S.db.setting("models.ollama_url")
+        for k, v in body.items():
             S.db.set_setting(k, v)
         if "integrations.mcp_servers" in body:
             S.mcp.configure(body["integrations.mcp_servers"] or [])
-        if "execution.max_concurrent_inference" in body:
+        if body.get("models.ollama_url"):   # the address lives on the Ollama connection itself
+            S.db.x("UPDATE providers SET base_url=?, updated_at=? WHERE kind='ollama' AND base_url=?",
+                   (str(body["models.ollama_url"]).strip(), now(), old_url))
+            S.bus.changed("provider")
+        if any(k in body for k in ("execution.max_concurrent_inference", "models.keep_alive", "models.ollama_url")):
             S.router.reload()
+        if any(k.startswith("ide.") for k in body):
+            await S.ide.editor.tell_all({"t": "prefs", "values": editor_prefs(S.db.settings())})
+        if body.get("ide.plugins") is False:
+            await S.ide.editor.stop()
         S.db.audit("user", "settings", {"keys": list(body)})
         S.bus.changed("settings")
         S.orch.poke()
@@ -1027,7 +1044,9 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
     @app.delete("/api/projects/{pid}")
     async def delete_project(pid: str):
         must("projects", pid)
+        await S.ide.runs.stop(pid)
         S.db.delete("projects", pid)
+        await asyncio.to_thread(S.ide.history.forget, pid)
         S.bus.changed("project", pid)
         return {"ok": True, "note": "Removed from ATLAS. Files on disk were not touched."}
 
@@ -1581,6 +1600,8 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             "projects": S.db.q("SELECT id, name FROM projects WHERE name LIKE ? LIMIT 8", (like,)),
         }
 
+    app.include_router(ide_routes.build(S, token, must))
+
     # ------------------------------------------------------------ websocket
     @app.websocket("/api/ws")
     async def ws(socket: WebSocket):
@@ -1589,9 +1610,21 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             return
         await socket.accept()
         q = S.bus.subscribe()
+
+        async def until_closed() -> None:
+            while (await socket.receive())["type"] != "websocket.disconnect":
+                pass
+
+        # Without this, a quiet page that closed would hold the socket, and Atlas could not quit.
+        closed = asyncio.ensure_future(until_closed())
         try:
             while True:
-                msg = await q.get()
+                waiting = asyncio.ensure_future(q.get())
+                await asyncio.wait({waiting, closed}, return_when=asyncio.FIRST_COMPLETED)
+                if closed.done():
+                    waiting.cancel()
+                    return
+                msg = waiting.result()
                 batch = [msg]
                 while not q.empty() and len(batch) < 100:
                     batch.append(q.get_nowait())
@@ -1599,6 +1632,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
+            closed.cancel()
             S.bus.unsubscribe(q)
 
     # ------------------------------------------------------------ static UI

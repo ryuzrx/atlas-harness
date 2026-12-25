@@ -1,0 +1,67 @@
+{
+  "name": "ide",
+  "publisher": "atlas",
+  "displayName": "Atlas",
+  "description": "Connects the editor to Atlas: undo, AI changes and shortcuts.",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "Atlas",
+        "label": "Atlas",
+        "uiTheme": "vs-dark",
+        "path": "./atlas-theme.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "atlas.keepFile",
+        "title": "Keep What the AI Changed in This File",
+        "category": "Atlas"
+      },
+      {
+        "command": "atlas.undoFile",
+        "title": "Undo What the AI Changed in This File",
+        "category": "Atlas"
+      },
+      {
+        "command": "atlas.compare",
+        "title": "See What the AI Changed",
+        "category": "Atlas"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "atlas.keepFile",
+          "when": "atlas.changed"
+        },
+        {
+          "command": "atlas.undoFile",
+          "when": "atlas.changed"
+        },
+        {
+          "command": "atlas.compare",
+          "when": "atlas.changed"
+        }
+      ]
+    }
+  }
+}

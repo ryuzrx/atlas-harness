@@ -280,21 +280,37 @@ class HermesProvider(CLIAgentProvider):
                                max_turns=permissions.get("max_steps"))
 
 
+def claude_problem(text: Any) -> Optional[str]:
+    """What to do about the errors people can fix themselves."""
+    t = str(text or "").lower()
+    if any(x in t for x in ("oauth session expired", "failed to authenticate", "not logged in", "please run /login", "invalid authentication")):
+        return "Claude is signed out on this computer. Run `claude auth login` in a terminal, then try again."
+    return None
+
+
 class ClaudeCodeProvider(CLIAgentProvider):
     kind = "claude_code"
     binary_name = "claude"
+    # Claude Code takes any full model name. Which of these work depends on the Claude plan and on how new Claude Code is.
+    MODELS = {"claude-opus-5-6": "Claude Opus 5.6", "claude-sonnet-5-6": "Claude Sonnet 5.6", "claude-haiku-5-5": "Claude Haiku 5.5",
+              "claude-fable-5-2": "Claude Fable 5.2", "claude-opus-5-5": "Claude Opus 5.5"}
 
     async def list_models(self) -> List[ModelInfo]:
-        names = list(dict.fromkeys(["default"] + [n for n in (self.config.get("models") or ["opus", "sonnet", "haiku"]) if isinstance(n, str) and n.strip()]))
+        names = list(dict.fromkeys(["default"] + [n for n in (self.config.get("models") or self.MODELS) if isinstance(n, str) and n.strip()]))
         labels = {
             "default": ("Claude Code default", "Use the model selected in Claude Code."),
             "opus": ("Claude Opus", "For complex planning and deeper work."),
             "sonnet": ("Claude Sonnet", "For everyday coding and conversation."),
             "haiku": ("Claude Haiku", "For quick questions and focused tasks."),
+            **{name: (title, "") for name, title in self.MODELS.items()},
+            "claude-opus-5-6": ("Claude Opus 5.6", "For complex planning and deeper work."),
+            "claude-sonnet-5-6": ("Claude Sonnet 5.6", "For everyday coding and conversation."),
+            "claude-haiku-5-5": ("Claude Haiku 5.5", "For quick questions and focused tasks."),
+            "claude-fable-5-2": ("Claude Fable 5.2", "The strongest one. Some plans charge extra usage for it."),
         }
         return [ModelInfo(name=n, provider_id=self.id, capabilities={"tools": True, "streaming": True, "agentic": True},
                           details={"display_name": labels.get(n, (n, ""))[0], "description": labels.get(n, (n, ""))[1],
-                                   "note": "Alias resolved by Claude Code using your Claude sign-in."}, state="available")
+                                   "note": "Runs through Claude Code with your Claude sign-in."}, state="available")
                 for n in names]
 
     def _base(self, model: Optional[str]) -> List[str]:
@@ -325,7 +341,7 @@ class ClaudeCodeProvider(CLIAgentProvider):
             elif ev.get("type") == "result":
                 result.usage = {**(ev.get("usage") or {}), "cost_usd": ev.get("total_cost_usd"), "measured": True}
                 if ev.get("is_error"):
-                    raise ProviderError(f"Claude Code error: {ev.get('result')}")
+                    raise ProviderError(claude_problem(ev.get("result")) or f"Claude Code error: {ev.get('result')}")
 
         await self._stream(f"chat-{time.time()}", argv, os.getcwd() if Path(os.getcwd()).exists() else str(Path.home()),
                            convo, on_line, float((params or {}).get("timeout", 600)))
@@ -375,7 +391,7 @@ class ClaudeCodeProvider(CLIAgentProvider):
                 if ev.get("permission_denials"):
                     await on_event("permission_denied", {"denials": ev["permission_denials"]})
                 if ev.get("is_error"):
-                    raise ProviderError(f"Claude Code reported an error: {final['text'][:500]}", retryable=False)
+                    raise ProviderError(claude_problem(final["text"]) or f"Claude Code reported an error: {final['text'][:500]}", retryable=False)
 
         await self._stream(run_id, argv, cwd, prompt, on_line, timeout)
         return final
@@ -462,6 +478,9 @@ class CodexProvider(CLIAgentProvider):
                 final["usage"] = ev.get("usage") or {}
             elif t in ("turn.failed", "error"):
                 msg = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else ev.get("message")
+                if "not supported when using codex with a chatgpt account" in str(msg).lower():
+                    name = str(msg).split("'")
+                    raise ProviderError(f"Your ChatGPT account can't use {name[1] if len(name) > 2 else 'this model'} in Codex. Pick another model and send it again.", retryable=False)
                 raise ProviderError(f"Codex error: {msg}", retryable=False)
 
         await self._stream(run_id, argv, cwd, prompt, on_line, timeout)

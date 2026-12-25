@@ -1,0 +1,7 @@
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("atlas/400.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; src: url("atlas/700.woff2") format("woff2"); }
+.monaco-workbench, .monaco-workbench *, .monaco-workbench *::before, .monaco-workbench *::after, .context-view, .context-view * { border-radius: 0 !important; }
+.monaco-workbench .monaco-dialog-box { box-shadow: none !important; }
+/* where the files live is this computer, so there is nothing to say about it */
+#status\.host, #status\.workbench\.keyboardLayout, #status\.forwardedPorts { display: none !important; }
+.pane-header[aria-label^="127.0.0.1"] .title { font-size: 0 !important; } .pane-header[aria-label^="127.0.0.1"] .title::after { content: "Installed"; font-size: 11px; }

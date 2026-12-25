@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { api, notify, subscribe, useApi } from "./api";
 import { paletteTokens, resolvePalette } from "./theme";
 
-export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "automations" | "customizations" | "settings";
+export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "automations" | "customizations" | "settings" | "ide";
 export interface Route { name: RouteName; id?: string; tab?: string }
 export interface Selection { kind: "agent" | "task"; id: string }
 
@@ -131,7 +131,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (bridge && rgb && rgb.length >= 3) bridge.postMessage({ type: "chrome", color: rgb.slice(0, 3).map(Number) });
       // In the Mac app, scale natively (WKWebView page zoom): every length, vh unit and fixed
       // layer scales together. CSS zoom is only the fallback for the plain browser build.
-      if (bridge) { bridge.postMessage({ type: "pageZoom", value: clamped }); root.style.removeProperty("zoom"); }
+      const zoomer = bridge || (window as any).__atlasShell;
+      if (zoomer) { zoomer.postMessage({ type: "pageZoom", value: clamped }); root.style.removeProperty("zoom"); }
       else (root.style as any).zoom = String(clamped);
     };
     apply();
@@ -153,7 +154,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "automations", "customizations", "settings"];
+const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "automations", "customizations", "settings", "ide"];
 function parseHash(): Route | null {
   const m = location.hash.match(/^#\/([a-z]+)(?:\/([\w-]+))?/);
   if (!m || !ROUTES.includes(m[1] as RouteName)) return null;

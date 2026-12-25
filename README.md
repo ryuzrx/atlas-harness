@@ -152,6 +152,20 @@ cd atlas-harness
 
 The builder creates `build/Atlas.app` and installs it to `~/Applications`. Python dependencies are bundled inside the app. Set `ATLAS_INSTALL_DIR` to choose a different installation folder.
 
+### Atlas IDE
+
+Atlas IDE is a separate Mac app, made with Rust and [Tauri](https://tauri.app). It uses the same engine as Atlas and keeps its own data. You need Rust, Node 22 and the Xcode command line tools.
+
+```bash
+./scripts/build_ide.sh
+```
+
+The script installs `Atlas IDE.app` in `~/Applications`. The first run downloads VS Code's open-source editor (about 215 MB), and the app takes about 350 MB.
+
+Plugins come from [Open VSX](https://open-vsx.org), not from Microsoft's marketplace, so a few of Microsoft's own are missing. A plugin is a program that can do anything you can on your Mac, so only install ones you trust. JetBrains and Xcode plugins can't run in it.
+
+Proof needs Chrome, Edge, Brave or Chromium, and works for web apps and test commands. Undo does not cover files that git ignores, files that look like secrets, or files over 20 MB.
+
 ## Privacy and control
 
 Atlas stores conversations, settings, and project state on your Mac. API keys are stored in the macOS Keychain. The local backend listens on `127.0.0.1` and requires a per-launch token.
