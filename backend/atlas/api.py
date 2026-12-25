@@ -1599,9 +1599,21 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
             return
         await socket.accept()
         q = S.bus.subscribe()
+
+        async def until_closed() -> None:
+            while (await socket.receive())["type"] != "websocket.disconnect":
+                pass
+
+        # Without this, a quiet page that closed would hold the socket, and Atlas could not quit.
+        closed = asyncio.ensure_future(until_closed())
         try:
             while True:
-                msg = await q.get()
+                waiting = asyncio.ensure_future(q.get())
+                await asyncio.wait({waiting, closed}, return_when=asyncio.FIRST_COMPLETED)
+                if closed.done():
+                    waiting.cancel()
+                    return
+                msg = waiting.result()
                 batch = [msg]
                 while not q.empty() and len(batch) < 100:
                     batch.append(q.get_nowait())
@@ -1609,6 +1621,7 @@ def create_app(token: str, db_path: Optional[Path] = None, static_dir: Optional[
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
+            closed.cancel()
             S.bus.unsubscribe(q)
 
     # ------------------------------------------------------------ static UI

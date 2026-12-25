@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { api, notify, subscribe, useApi } from "./api";
 import { paletteTokens, resolvePalette } from "./theme";
 
-export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "automations" | "customizations" | "settings";
+export type RouteName = "chat" | "overview" | "teams" | "team" | "agents" | "tasks" | "projects" | "models" | "activity" | "automations" | "customizations" | "settings" | "ide";
 export interface Route { name: RouteName; id?: string; tab?: string }
 export interface Selection { kind: "agent" | "task"; id: string }
 
@@ -153,7 +153,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "automations", "customizations", "settings"];
+const ROUTES: RouteName[] = ["chat", "overview", "teams", "team", "agents", "tasks", "projects", "models", "activity", "automations", "customizations", "settings", "ide"];
 function parseHash(): Route | null {
   const m = location.hash.match(/^#\/([a-z]+)(?:\/([\w-]+))?/);
   if (!m || !ROUTES.includes(m[1] as RouteName)) return null;

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquare, FolderKanban, FolderPlus, Folder, FolderGit2, Sparkles, Layers, Clock3, Puzzle, SquarePlus, Plus, Search, Settings, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronsUpDown, X, Globe2 } from "lucide-react";
+import { MessageSquare, FolderKanban, FolderPlus, Folder, FolderGit2, Sparkles, Layers, Clock3, Puzzle, SquarePlus, Plus, Search, Settings, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronsUpDown, X, Globe2, Code2 } from "lucide-react";
 import { api, openBrowser, Project, useApi } from "../api";
 import { useAddProject } from "./useAddProject";
 import { Mode, RouteName, useStore } from "../store";
@@ -18,6 +18,7 @@ export function WorkingSpinner({ className }: { className?: string }) {
 export interface Conversation { id: string; title: string; updated_at: number; created_at: number; config: Record<string, any>; busy?: number }
 
 const NAV: { id: RouteName; label: string; icon: React.ElementType; match: RouteName[] }[] = [
+  { id: "ide", label: "IDE", icon: Code2, match: ["ide"] },
   { id: "agents", label: "Agents", icon: Sparkles, match: ["agents"] },
   { id: "models", label: "Models", icon: Layers, match: ["models"] },
   { id: "automations", label: "Automations", icon: Clock3, match: ["automations"] },
@@ -307,7 +308,7 @@ export function Sidebar({ user }: { user?: string }) {
       <nav aria-label="Primary" className={cx("shrink-0 flex flex-col gap-1 px-3 pt-5 pb-4")}>
         <NavItem active={false} collapsed={collapsed} icon={Globe2} label="Browser" onClick={() => openBrowser()} />
         {NAV.map((n) => <NavItem key={n.id} active={n.match.includes(route.name)} collapsed={collapsed} icon={n.icon} label={n.label}
-          onClick={() => go({ name: n.id })} />)}
+          onClick={() => go({ name: n.id, id: n.id === "ide" ? localStorage.getItem("atlas_ide_last") || undefined : undefined })} />)}
       </nav>
       <div id="atlas-sidebar-content" className={cx("min-h-0 flex-1 flex flex-col", !collapsed && "mx-3 pt-2")}>
         {!collapsed && <div className="sidebar-label min-h-0 flex-1 flex flex-col">{mode === "chat" ? <ChatHistory /> : <ProjectList />}</div>}

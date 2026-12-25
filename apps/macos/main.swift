@@ -819,6 +819,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if url.scheme == "about" || (url.host == "127.0.0.1" && url.port == port) { decisionHandler(.allow); return }
+        // The IDE shows your own running app in a frame. It is another local port, so it can't use the bridge.
+        if let frame = action.targetFrame, !frame.isMainFrame, url.scheme == "http", url.host == "127.0.0.1" { decisionHandler(.allow); return }
         if action.navigationType == .linkActivated, ["http", "https"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
         decisionHandler(.cancel)
     }

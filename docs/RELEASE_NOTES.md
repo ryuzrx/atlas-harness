@@ -1,5 +1,21 @@
 # Release notes
 
+## Unreleased
+
+### Atlas IDE
+
+- Added an IDE: files, editor, search, git, terminal and chat in one window. It is a screen in Atlas, and its own app built with Rust and Tauri.
+- Say what you want on the first page and Atlas makes the project folder and starts building.
+- Proof: an agent isn't done until Atlas has opened your app, tried the change and recorded a video of it.
+- Time machine: every change an agent, the terminal or you make is kept, and any of it can be undone, deleted files included.
+- Point and fix: click something in your running app and say what should change.
+- AI race: two agents build the same thing in separate copies and you keep the better one.
+- When an agent hits its limit, another one you have connected can pick up the work.
+
+### Reliability
+
+- Atlas no longer keeps running in the background when it is asked to quit while a page is connected.
+
 ## 0.5.10 — 2026-11-08
 
 ### Chat and work improvements

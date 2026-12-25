@@ -35,6 +35,38 @@ metadata (Python) and `package.json` (JavaScript).
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | lucide-react | 1.68.0 | ISC |
+| @codemirror/autocomplete | 6.20.4 | MIT |
+| @codemirror/commands | 6.11.2 | MIT |
+| @codemirror/language | 6.13.1 | MIT |
+| @codemirror/language-data | 6.5.2 | MIT |
+| @codemirror/lint | 6.9.8 | MIT |
+| @codemirror/merge | 6.13.0 | MIT |
+| @codemirror/search | 6.7.3 | MIT |
+| @codemirror/state | 6.7.6 | MIT |
+| @codemirror/view | 6.44.5 | MIT |
+| codemirror | 6.0.2 | MIT |
+| @lezer/highlight | 1.2.5 | MIT |
+| @xterm/xterm | 6.0.0 | MIT |
+| @xterm/addon-fit | 0.11.0 | MIT |
+| @fontsource/jetbrains-mono | 5.3.1 | OFL-1.1 |
+
+### Rust (compiled into Atlas IDE; the full list is in `apps/ide/Cargo.lock`)
+| Package | Version | License |
+|---|---|---|
+| base64 | 0.22.1 | MIT OR Apache-2.0 |
+| block2 | 0.6.2 | MIT |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 |
+| objc2 | 0.6.5 | MIT |
+| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-foundation | 0.3.2 | MIT |
+| objc2-web-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| rfd | 0.15.4 | MIT |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| tauri | 2.12.7 | Apache-2.0 OR MIT |
+| tauri-build | 2.7.6 | Apache-2.0 OR MIT |
+| tauri-plugin-notification | 2.8.1 | Apache-2.0 OR MIT |
+| tauri-plugin-opener | 2.7.3 | Apache-2.0 OR MIT |
+| tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT |
 
 ### Build-time only
 | Package | Version | License |

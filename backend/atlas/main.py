@@ -43,7 +43,8 @@ def main() -> None:
         def startup_hook(self):
             pass
 
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False, ws_ping_interval=20)
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False, ws_ping_interval=20,
+                            timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
 
     orig_startup = server.startup

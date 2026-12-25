@@ -414,3 +414,15 @@ def test_git_commit_from_the_ide(client, repo):
 
 
 _ = sys, Path
+
+
+def test_a_page_that_goes_away_lets_go_of_the_event_socket(client):
+    """A quiet page that closed used to hold the socket, so Atlas could not quit."""
+    from atlas import api
+    before = len(api.S.bus.subscribers)
+    with client.websocket_connect("/api/ws?token=tok"):
+        assert len(api.S.bus.subscribers) == before + 1
+    deadline = time.time() + 5
+    while len(api.S.bus.subscribers) > before and time.time() < deadline:
+        time.sleep(0.05)
+    assert len(api.S.bus.subscribers) == before

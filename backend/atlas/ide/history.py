@@ -147,8 +147,9 @@ class History:
         return self._git(pid, "cat-file", "blob", sha)
 
     def files(self, pid: str, root: Path) -> List[str]:
-        self.tree_of(pid, root)
-        return [os.fsdecode(p) for p in self._git(pid, "ls-files", "-z").split(b"\0") if p]
+        with self.lock(pid):   # two requests writing the same index would fail
+            self.tree_of(pid, root)
+            return [os.fsdecode(p) for p in self._git(pid, "ls-files", "-z").split(b"\0") if p]
 
     # ------------------------------------------------------------ recording
     def record(self, project: Dict[str, Any], source: str, *, actor: str = "", kind: str = "", label: str = "",

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { WifiOff } from "lucide-react";
-import { api, computerNativeCall, TOKEN, useApi, useConnected } from "./api";
+import { api, computerNativeCall, TOKEN, useApi, useConnected, isIdeApp } from "./api";
 import { matches, useStore } from "./store";
 import { Sidebar } from "./components/Sidebar";
 import { Inspector } from "./components/Inspector";
@@ -18,6 +18,8 @@ const Models = lazy(() => import("./views/Models").then((m) => ({ default: m.Mod
 const Activity = lazy(() => import("./views/Activity").then((m) => ({ default: m.Activity })));
 const Settings = lazy(() => import("./views/Settings").then((m) => ({ default: m.Settings })));
 const Automations = lazy(() => import("./views/Automations").then((m) => ({ default: m.Automations })));
+const IDE = lazy(() => import("./ide/IDE").then((m) => ({ default: m.IDE })));
+const Start = lazy(() => import("./ide/Start").then((m) => ({ default: m.Start })));
 const Customizations = lazy(() => import("./views/Customizations").then((m) => ({ default: m.Customizations })));
 
 function ComputerUseBridge() {
@@ -51,7 +53,7 @@ export function App() {
   const store = useStore();
   const { route, go, settings } = store;
   const connected = useConnected();
-  const [splash, setSplash] = useState(() => !localStorage.getItem("atlas_welcome_seen") || localStorage.getItem("atlas_launch_animation") !== "0");
+  const [splash, setSplash] = useState(() => !isIdeApp() && (!localStorage.getItem("atlas_welcome_seen") || localStorage.getItem("atlas_launch_animation") !== "0"));
   const { data: meta } = useApi<any>("/meta", ["settings"]);
 
   useEffect(() => {
@@ -89,9 +91,9 @@ export function App() {
   return (
     <div className="h-full flex overflow-hidden bg-[var(--base)]">
       <div className="contents" inert={splash}>
-      <Sidebar user={meta?.user} />
+      {route.name !== "ide" && <Sidebar user={meta?.user} />}
       <main className="relative flex-1 min-w-0 h-full flex">
-        {isChat ? <Chat /> : (
+        {route.name === "ide" ? <Suspense fallback={<div className="fixed inset-0 z-30 bg-black" />}><IDE /></Suspense> : isChat ? <Chat /> : (
           <div className="relative flex-1 min-w-0 h-full flex flex-col">
             <header className="drag h-[68px] shrink-0 flex items-center px-10 pt-2" />
             <div className="flex-1 overflow-y-auto px-10 max-[760px]:px-6 pb-12 pt-6" key={route.name + (route.id || "")}>
@@ -99,7 +101,7 @@ export function App() {
             </div>
           </div>
         )}
-        {!isChat && <Inspector />}
+        {!isChat && route.name !== "ide" && <Inspector />}
         {!connected && (
           <div role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 h-8 px-3 rounded-md bg-surface border border-line flex items-center gap-2 text-sm text-ink">
             <WifiOff size={13} className="text-bad" />Reconnecting to the local backend…</div>
@@ -110,7 +112,7 @@ export function App() {
       {store.settingsOpen && <Suspense fallback={null}><Settings /></Suspense>}
       <NewTaskModal />
       <CommandPalette />
-      {settings && (!settings["onboarding.completed"] || settings["legal.acknowledged"] !== LEGAL_VERSION) && <Welcome />}
+      {settings && (!settings["onboarding.completed"] || settings["legal.acknowledged"] !== LEGAL_VERSION) && (isIdeApp() ? <Suspense fallback={null}><Start /></Suspense> : <Welcome />)}
       </div>
       {splash && <Splash ready={Boolean(settings && meta)} onFinish={() => setSplash(false)} />}
     </div>
