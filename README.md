@@ -160,7 +160,11 @@ Atlas IDE is a separate Mac app, made with Rust and [Tauri](https://tauri.app). 
 ./scripts/build_ide.sh
 ```
 
-The script installs `Atlas IDE.app` in `~/Applications`. Proof needs Chrome, Edge, Brave or Chromium, and works for web apps and test commands. Undo does not cover files that git ignores, files that look like secrets, or files over 20 MB.
+The script installs `Atlas IDE.app` in `~/Applications`. The first run downloads VS Code's open-source editor (about 215 MB), and the app takes about 350 MB.
+
+Plugins come from [Open VSX](https://open-vsx.org), not from Microsoft's marketplace, so a few of Microsoft's own are missing. A plugin is a program that can do anything you can on your Mac, so only install ones you trust. JetBrains and Xcode plugins can't run in it.
+
+Proof needs Chrome, Edge, Brave or Chromium, and works for web apps and test commands. Undo does not cover files that git ignores, files that look like secrets, or files over 20 MB.
 
 ## Privacy and control
 

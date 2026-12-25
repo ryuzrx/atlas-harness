@@ -35,8 +35,9 @@ export function Drop({ at, up, onClose, children, label }: { at: DOMRect | { lef
       const all = [...ref.current!.querySelectorAll<HTMLElement>("button")], i = all.indexOf(document.activeElement as HTMLElement);
       e.preventDefault(); all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
     };
-    window.addEventListener("mousedown", out, true); window.addEventListener("keydown", key, true);
-    return () => { window.removeEventListener("mousedown", out, true); window.removeEventListener("keydown", key, true); };
+    const left = () => { if (document.activeElement?.tagName === "IFRAME") onClose(); };   // clicks inside the editor don't reach this page
+    window.addEventListener("blur", left); window.addEventListener("mousedown", out, true); window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("blur", left); window.removeEventListener("mousedown", out, true); window.removeEventListener("keydown", key, true); };
   }, []);
   return createPortal(<div ref={ref} role="menu" aria-label={label} className="drop" style={pos}>{children}</div>, document.querySelector(".ide") || document.body);
 }
@@ -82,6 +83,7 @@ export function Composer({ placeholder, onSend, onStop, busy, children, autoFocu
 export function Grip({ dir, size, set, sign, min, max }: { dir: "v" | "h"; size: number; set: (n: number) => void; sign: 1 | -1; min: number; max: number }) {
   const [live, setLive] = useState(false);
   const start = useRef([0, 0]);
+  useEffect(() => { document.body.classList.toggle("ide-dragging", live); return () => document.body.classList.remove("ide-dragging"); }, [live]);   // so the editor doesn't take the mouse
   const clamp = (n: number) => Math.round(Math.min(max, Math.max(min, n)));
   return <div role="separator" aria-orientation={dir === "v" ? "vertical" : "horizontal"} aria-valuenow={size} aria-label="Resize" tabIndex={0} className={cx("ide-grip", dir, live && "live")}
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); start.current = [dir === "v" ? e.clientX : e.clientY, size]; setLive(true); }}

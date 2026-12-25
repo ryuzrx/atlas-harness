@@ -215,3 +215,10 @@
 .keys { min-width: 96px; height: 28px; border: 1px solid #29292d; color: #fff; font: 400 12.5px var(--ui); padding: 0 12px; } .keys:hover { border-color: #75757c; } .keys.live2 { border-color: #fff; color: var(--mute); }
 .ide .prefs input[class*="pl-"] { padding-left: 32px; } .prefs .pref.tall img, .prefs .pref.tall [style*="background"] { filter: grayscale(1); }
 .ide .prefs .pref.tall > div:first-child:empty { display: none; } .ide .prefs .pref.tall > div:first-child:empty + div { margin: 0; }
+
+/* the VS Code editor */
+.ide.coding { grid-template-rows: 36px minmax(0, 1fr) 0; } .ide.coding > .ide-status { display: none; }
+.ide-vs { flex: 1; min-height: 0; width: 100%; border: 0; background: #000; display: block; } .ide-vs.off { position: absolute; inset: 0; height: 100%; visibility: hidden; } .ide-main { position: relative; }
+.ide-dragging iframe { pointer-events: none; }
+.ide-chips { border: 0; padding: 0 10px; gap: 14px; height: 26px; }
+.ide-bar .plug { width: 21px; height: 21px; background: currentColor; mask: center / contain no-repeat; -webkit-mask: center / contain no-repeat; }

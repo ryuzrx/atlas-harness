@@ -12,6 +12,7 @@ from ..config import data_dir
 from ..db import DB, new_id, now
 from ..events import EventBus
 from ..providers import ModelRouter, ProviderError
+from .editor import Editor
 from .history import History, HistoryError, StepRecorder
 from .proof import ACTIONS, Prover
 from .runner import RunManager, run_config
@@ -53,6 +54,10 @@ class IDE:
         self.prover = Prover(db, bus, self.runs)
         self.orch: Any = None  # set by the orchestrator's owner once both exist
         self.jobs: Dict[str, asyncio.Task] = {}
+        self.editor = Editor(db.settings, self._project_at)
+
+    def _project_at(self, folder: str) -> Optional[Dict[str, Any]]:
+        return self.db.one("SELECT * FROM projects WHERE path=?", (folder.rstrip("/"),)) if folder else None
 
     def recover(self) -> None:
         for p in self.db.q("SELECT id, data FROM proofs WHERE status='running'"):
@@ -65,6 +70,7 @@ class IDE:
             t.cancel()
         await asyncio.gather(*self.jobs.values(), return_exceptions=True)
         await self.runs.stop_all()
+        await self.editor.stop()
 
     def spawn(self, key: str, coro) -> None:
         old = self.jobs.pop(key, None)

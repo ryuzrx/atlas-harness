@@ -68,3 +68,7 @@ jobs:
       - run: cargo test
         working-directory: apps/ide
       - run: ./scripts/check_ide.sh "$RUNNER_TEMP/apps/Atlas IDE.app"
+      - name: Editor tests against the built app
+        run: |
+          /usr/bin/python3 -m pip install -q --user -r backend/requirements.txt pytest
+          ATLAS_EDITOR_DIR="$RUNNER_TEMP/apps/Atlas IDE.app/Contents/Resources/editor" /usr/bin/python3 -m pytest -v tests/test_editor.py

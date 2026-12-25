@@ -3,6 +3,8 @@
 # and checks that nothing is left running.
 set -euo pipefail
 APP="${1:?path to Atlas IDE.app}"
+EDITOR="$APP/Contents/Resources/editor"
+"$EDITOR/node" "$EDITOR/server/out/server-main.js" --version >/dev/null
 DATA="$(mktemp -d)"
 ATLAS_DATA_DIR="$DATA" "$APP/Contents/MacOS/atlas-ide" & PID=$!
 trap 'kill "$PID" 2>/dev/null || true; rm -rf "$DATA"' EXIT

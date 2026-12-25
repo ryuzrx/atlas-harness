@@ -83,7 +83,7 @@ function Connections({ providers, models }: { providers: Provider[]; models: Mod
   </>;
 }
 
-export function IdeSettings({ pick, setPick, models, providers, close }: { pick: Pick | null; setPick: (p: Pick) => void; models: Model[]; providers: Provider[]; close: () => void }) {
+export function IdeSettings({ pick, setPick, models, providers, close, code }: { pick: Pick | null; setPick: (p: Pick) => void; models: Model[]; providers: Provider[]; close: () => void; code?: (command: string) => void }) {
   const { settings, saveSettings } = useStore(), toast = useToast(), { run } = useAction();
   const { data: about } = useApi<{ version: string; schema: number; data_dir: string }>("/health");
   const { data: mcp, reload } = useApi<any>("/mcp", ["settings"]);
@@ -111,6 +111,8 @@ export function IdeSettings({ pick, setPick, models, providers, close }: { pick:
       { label: "Wrap long lines", words: "word wrap", ctl: <Switch label="Wrap long lines" on={p.wrap} set={set("ide.word_wrap")} /> },
       { label: "Save by itself", hint: "A second after you stop typing.", words: "autosave auto save", ctl: <Switch label="Save by itself" on={p.autosave} set={set("ide.autosave")} /> },
       { label: "Terminal text size", ctl: <Size label="Terminal text size" value={p.termSize} min={9} max={28} set={set("ide.terminal_font_size")} /> },
+      ...(code ? [{ label: "Plugins", hint: "Find, add and remove VS Code plugins. They come from Open VSX.", words: "extensions vs code marketplace", ctl: <button className="btn" onClick={() => code("workbench.view.extensions")}>Open plugins</button> },
+        { label: "Everything else", hint: "Every other editor setting, and the settings of your plugins.", words: "vs code advanced", ctl: <button className="btn" onClick={() => code("workbench.action.openSettings")}>Open</button> }] : []),
     ]],
     ["Window", [
       { label: "Size of everything", words: "zoom interface scale", ctl: one("Size of everything", "general.ui_scale", [[0.8, "80%"], [0.9, "90%"], [1, "100%"], [1.1, "110%"], [1.2, "120%"], [1.3, "130%"]]) },

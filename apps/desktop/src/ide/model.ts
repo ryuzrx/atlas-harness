@@ -2,7 +2,7 @@
 import { api, Model, Provider, TOKEN } from "../api";
 import type { Prefs } from "./prefs";
 
-export type View = "agent" | "files" | "search" | "git" | "proof" | "time" | "point" | "race";
+export type View = "plugins" | `x:${string}` | "agent" | "files" | "search" | "git" | "proof" | "time" | "point" | "race";
 export interface MoveFile { path: string; status: "A" | "M" | "D" | "T"; added: number; removed: number }
 export interface Move {
   id: number; task_id?: string | null; source: "ai" | "you"; actor: string; kind: string; label: string;

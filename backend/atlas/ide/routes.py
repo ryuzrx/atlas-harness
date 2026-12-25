@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Body, HTTPException, WebSocket
+from fastapi import APIRouter, Body, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from .. import gitops
@@ -17,12 +17,13 @@ from ..db import new_id, now
 from ..security import PermissionDenied, classify_command, resolve_in_workspace
 from . import files as fs
 from . import terminal
+from .editor import EditorError, Link, bundle
 from .history import HistoryError
 from .proof import Prover, find_browser
 from .runner import RunError, run_config
 from .service import NEW_PROJECT, folder_name, new_folder
 
-ERRORS = {PermissionDenied: 403, FileNotFoundError: 404, fs.Stale: 409, fs.FileError: 400, HistoryError: 409, RunError: 409,
+ERRORS = {PermissionDenied: 403, FileNotFoundError: 404, fs.Stale: 409, fs.FileError: 400, HistoryError: 409, RunError: 409, EditorError: 409,
           gitops.GitError: 409, OSError: 400}
 
 
@@ -132,6 +133,119 @@ def build(S: Any, token: str, must: Callable[[str, str], Dict[str, Any]]) -> API
     async def locate(pid: str, body: Dict[str, Any] = Body(...)):
         root = Path(project(pid)["path"])
         return await call(lambda: fs.locate(root, S.ide.history.files(pid, root), body))
+
+    # ------------------------------------------------------------ the VS Code editor
+    @r.get("/editor/ready")
+    async def editor_ready():
+        return {"ready": bool(bundle())}
+
+    @r.get("/{pid}/editor")
+    async def editor_state(pid: str):
+        must("projects", pid)
+        return S.ide.editor.state(pid)
+
+    @r.post("/{pid}/editor/open")
+    async def editor_open(pid: str, request: Request):
+        p = project(pid)
+        try:
+            return {"url": await S.ide.editor.open(p["path"], f"http://{request.headers['host']}")}
+        except (EditorError, OSError) as e:
+            raise HTTPException(409, str(e))
+
+    @r.post("/{pid}/editor/tell")
+    async def editor_tell(pid: str, body: Dict[str, Any] = Body(...)):
+        """Open a file, or run one of the few commands the plugin allows."""
+        p = project(pid)
+        if body.get("open"):
+            await call(resolve_in_workspace, Path(p["path"]), str(body["open"]))
+            msg: Dict[str, Any] = {"t": "open", "path": str(body["open"]), "line": body.get("line"), "preview": bool(body.get("preview"))}
+        else:
+            msg = {"t": "run", "command": str(body.get("run") or ""), "args": [str(x) for x in body.get("args") or []][:3]}
+        return {"ok": await S.ide.editor.tell(pid, msg)}
+
+    @r.websocket("/editor/link")
+    async def editor_link(ws: WebSocket):
+        """The Atlas plugin inside the editor. Its key opens this and nothing else, and it can only name projects Atlas knows."""
+        ed = S.ide.editor
+        if (ws.headers.get("host") or "").split(":")[0] not in ("127.0.0.1", "localhost", "testserver") or ws.headers.get("origin"):
+            await ws.close(4403)   # web pages always say where they come from; the plugin doesn't
+            return
+        await ws.accept()
+        link: Optional[Link] = None
+        events = None
+        try:
+            hello = await asyncio.wait_for(ws.receive_json(), 10)
+            row = S.db.one("SELECT * FROM projects WHERE path=?", (str(hello.get("folder") or "").rstrip("/"),))
+            if hello.get("t") != "hello" or not hmac.compare_digest(str(hello.get("key") or "").encode(), ed.key.encode()) or not row:
+                await ws.close(4403)
+                return
+            pid, root = row["id"], Path(row["path"])
+            link = Link(pid, ws.send_json)
+            ed.links.setdefault(pid, []).append(link)
+            shown: Any = None
+
+            async def reviews() -> None:
+                nonlocal shown
+
+                def get() -> List[Dict[str, Any]]:
+                    out = []
+                    for x in S.ide.history.reviews(pid)[:500]:
+                        base = S.ide.history.review_base(pid, x["path"])
+                        if base:
+                            out.append({"path": x["path"], **base})
+                    return out
+                items = await asyncio.to_thread(get)
+                if items != shown:
+                    shown = items
+                    await ws.send_json({"t": "reviews", "items": items})
+
+            async def watch() -> None:
+                q = S.bus.subscribe()
+                try:
+                    await reviews()
+                    while True:
+                        m = await q.get()
+                        if m.get("kind") == "changed" and m.get("entity") == "move" and m.get("id") in (pid, None):
+                            await reviews()
+                finally:
+                    S.bus.unsubscribe(q)
+            events = asyncio.ensure_future(watch())
+            S.bus.changed("editor", pid)
+            while True:
+                m = await ws.receive_json()
+                p = must("projects", pid)
+                if m.get("t") == "state":
+                    link.state = {k: m.get(k) for k in ("active", "dirty", "problems", "views")}
+                    S.bus.changed("editor", pid)
+                elif m.get("t") == "wrote":
+                    name = Path(str((m.get("paths") or ["a file"])[0])).name
+                    label = {"create": "Created", "delete": "Deleted", "rename": "Renamed to"}.get(m.get("what"), "Edited")
+                    # while an AI works, its own recorder is watching the same files and saves this with the next step
+                    if not S.ide.busy(pid):
+                        await S.ide.history.arecord(p, "you", kind={"Edited": "edit", "Created": "create", "Deleted": "delete"}.get(label, "edit"), label=f"{label} {name}")
+                elif m.get("t") == "review":
+                    reply: Dict[str, Any] = {"id": m.get("id")}
+                    try:
+                        path = str(m["path"])
+                        resolve_in_workspace(root, path)
+                        if m.get("action") == "undo":
+                            idle(pid)
+                            await call(S.ide.history.discard, p, path)
+                        else:
+                            await call(S.ide.history.keep, p, path, m.get("base"))
+                    except HTTPException as e:
+                        reply["error"] = str(e.detail)
+                    except (KeyError, PermissionDenied) as e:
+                        reply["error"] = str(e)
+                    await ws.send_json(reply)
+        except (WebSocketDisconnect, asyncio.TimeoutError, ValueError, RuntimeError, HTTPException):
+            pass
+        finally:
+            if events:
+                events.cancel()
+            if link:
+                ed.links[link.project] = [x for x in ed.links.get(link.project, []) if x is not link]
+                S.bus.changed("editor", link.project)
 
     # ------------------------------------------------------------ git
     @r.get("/{pid}/committed")

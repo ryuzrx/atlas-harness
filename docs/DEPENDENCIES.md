@@ -68,6 +68,20 @@ metadata (Python) and `package.json` (JavaScript).
 | tauri-plugin-opener | 2.7.3 | Apache-2.0 OR MIT |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT |
 
+### The editor (Atlas IDE only, in `Contents/Resources/editor`)
+`scripts/get_editor.sh` downloads it from code-server's GitHub release and checks it against a fixed SHA-256. Its own
+notices are in `LICENSE.txt` and `ThirdPartyNotices.txt` next to it. Microsoft's Copilot parts are removed.
+
+| Package | Version | License |
+|---|---|---|
+| code-server | 4.151.0 | MIT |
+| VS Code (Code - OSS) server and workbench | 1.151.0 | MIT |
+| Node.js | 24 | MIT |
+| ripgrep | as shipped with VS Code | MIT OR Unlicense |
+| JetBrains Mono | 5.3.1 (Fontsource) | OFL-1.1 |
+
+Plugins come from [Open VSX](https://open-vsx.org) when you install them. Each has its own license.
+
 ### Build-time only
 | Package | Version | License |
 |---|---|---|
